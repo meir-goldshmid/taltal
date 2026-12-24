@@ -1,0 +1,16 @@
+import {boot,W} from './lib.mjs';import path from 'path';
+const T=await boot(8105);const {ok}=T;const x=await T.open();const {g,click,shot,st,txt}=x;
+await g.evaluateOnNewDocument(()=>{window.shared=[];window.can=true;Object.defineProperty(navigator,'canShare',{value:()=>can});Object.defineProperty(navigator,'share',{value:async d=>{if(!navigator.userActivation)throw 1;if(window.cancel){const e=new Error('x');e.name='AbortError';throw e}shared.push({text:d.text,files:d.files.map(f=>[f.name,f.type,f.size])})}})});
+await g.goto(T.U,{waitUntil:'networkidle0'});await click('[data-x]');await x.seed();
+const pic=path.resolve('shots/photos-src.png');await g.screenshot({path:pic});
+const add=async sel=>{const h=await g.evaluateHandle(s=>([...document.querySelectorAll('.wrap:not(.bye)')].at(-1)||document).querySelector(s),sel);await h.asElement().uploadFile(pic);await W(900)};
+const id=(await st()).jobs.find(j=>j.status==='ready').id;const job=async()=>(await st()).jobs.find(j=>j.id===id);
+await g.evaluate(i=>{location.hash='#/job/'+i},id);await W(600);ok((await txt('.photos .add')).includes('צילום')&&await g.$('[capture=environment]'),'camera and gallery buttons');
+await click('[data-act=wajob]');await add('[capture=environment]');ok((await job()).photos.length===1,'photo from the message is kept with the wig');ok((await txt('#go')).includes('עם תמונה'),'new photo is attached');await shot('25-msgphoto');
+await add('input[multiple]');ok((await txt('#go')).includes('2 תמונות'),'second photo');await click('.pk');ok((await txt('#go')).includes('עם תמונה'),'tap removes one');
+await g.evaluate(()=>{window.cancel=true});await click('#go');ok(await x.sheets()===1&&!(await job()).lastReminder,'cancelled share keeps the message open');
+await g.evaluate(()=>{window.cancel=false});await click('#go');await W(300);const s=await g.evaluate(()=>shared);console.log(JSON.stringify(s));ok(s.length===1&&s[0].files.length===1&&s[0].files[0][1]==='image/jpeg'&&s[0].files[0][2]>1000&&s[0].text.includes('היי'),'image and text shared together');ok(await x.sheets()===0&&(await g.evaluate(()=>opened.length))===0,'no second WhatsApp window');
+await click('[data-act=photo]');await shot('26-photo');await click('#wa');await W(400);ok((await txt('#go')).includes('עם תמונה'),'send from the photo itself');
+await click('.pk[aria-pressed=true]');await click('#go');ok((await g.evaluate(()=>opened.at(-1)||'')).includes('wa.me/972'),'text only still opens the customer chat');
+await g.evaluate(()=>{window.can=false});await click('[data-act=wajob]');await click('.pk');await click('#go');ok((await g.evaluate(()=>opened.length))===2,'no share menu: chat opens, photo is downloaded');
+await T.end();

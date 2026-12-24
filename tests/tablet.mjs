@@ -1,0 +1,1 @@
+import {boot,W} from './lib.mjs';const T=await boot(8104,{w:1180,h:820,mobile:false});const x=await T.open();await x.g.goto(T.U,{waitUntil:'networkidle0'});await x.click('[data-x]');await x.seed();await x.shot('t-home');await x.click('!#nav a','יומן');await x.shot('t-cal');await x.g.evaluate(()=>{location.hash='#/prices'});await W(500);await x.shot('t-prices');await T.end();

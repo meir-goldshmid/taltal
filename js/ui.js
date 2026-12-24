@@ -49,6 +49,8 @@ export function sheet({ title, html, full = false, onOpen, onClose }) {
   (sheets.at(-1)?.wrap || $('#app')).inert = true;
   sheets.push(s); document.body.append(wrap);
   history.pushState({ n: nav.depth(), s: sheets.length }, '');
+  /* a second tap while the sheet is closing must not save twice */
+  wrap.addEventListener('click', e => { if (s.closed || waiting) { e.stopPropagation(); e.preventDefault(); } }, true);
   const box = $('.sheet', wrap); box.focus({ preventScroll: true });
   $('[data-x]', wrap).onclick = $('.shade', wrap).onclick = () => { if (sheets.at(-1) === s) closeSheets(1); };
   const head = $('.s-head', wrap); let y0 = null, dy = 0;

@@ -58,9 +58,11 @@ const pick = (box, fn) => box.addEventListener('click', e => {
   $$('[data-v]', box).forEach(x => x.setAttribute('aria-pressed', x === b)); fn(b.dataset.v);
 });
 const opts = (list, cur) => list.map(([v, t]) => `<button type="button" class="chip" data-v="${esc(v)}" aria-pressed="${v === cur}">${esc(t)}</button>`).join('');
+/* a real photo when there is one, the drawing otherwise */
+const wigPic = (w, photo) => `<span class="pic">${wigSVG(w)}${photo ? `<img data-photo="${esc(photo)}" loading="lazy" decoding="async" alt="">` : ''}</span>`;
 const jobCard = (j, i = 0) => {
   const c = S.client(j.clientId), late = j.due && j.status !== 'delivered' && j.status !== 'ready' && j.due < today();
-  return `<a class="item" href="#/job/${esc(j.id)}" style="--i:${i}"><span class="pic">${wigSVG(j.wig)}</span><span class="txt"><b>${esc(c?.name)}</b><small>${esc(wigName(j.wig))}${j.items.length ? ' · ' + esc(j.items.map(x => x.name).join(', ')) : ''}</small><small class="${late ? 'owe-t' : ''}">${STATUS[j.status]}${j.due && j.status !== 'delivered' ? ' · ' + dayLabel(j.due) : ''}</small><span class="prog">${ORDER.map((x, k) => `<i class="${k <= ORDER.indexOf(j.status) ? 'on' : ''}"></i>`).join('')}</span></span><span class="end">${money(S.total(j))}${payTag(j)}</span></a>`;
+  return `<a class="item" href="#/job/${esc(j.id)}" style="--i:${i}">${wigPic(j.wig, j.photos.at(-1) || S.wigPhoto(j.wigId))}<span class="txt"><b>${esc(c?.name)}</b><small>${esc(wigName(j.wig))}${j.items.length ? ' · ' + esc(j.items.map(x => x.name).join(', ')) : ''}</small><small class="${late ? 'owe-t' : ''}">${STATUS[j.status]}${j.due && j.status !== 'delivered' ? ' · ' + dayLabel(j.due) : ''}</small><span class="prog">${ORDER.map((x, k) => `<i class="${k <= ORDER.indexOf(j.status) ? 'on' : ''}"></i>`).join('')}</span></span><span class="end">${money(S.total(j))}${payTag(j)}</span></a>`;
 };
 const debtors = () => S.state.clients.map(c => {
   const jobs = S.jobsOf(c.id).filter(j => S.debt(j) > 0);
@@ -72,9 +74,12 @@ const dueReminders = () => debtors().filter(d => {
   return daysBetween(from, today()) >= S.state.settings.remindDays;
 });
 const debtRow = (d, i = 0) => `<div class="item" style="--i:${i}"><a class="grow" href="#/client/${esc(d.c.id)}">${ava(d.c)}<span class="txt"><b>${esc(d.c.name)}</b><small>${d.last ? 'תזכורת ' + dayLabel(d.last) : 'ללא תזכורת'}</small></span><span class="owe-t">${money(d.sum)}</span></a><button class="round wa-b" data-act="remind" data-id="${esc(d.c.id)}" aria-label="תזכורת בוואטסאפ ל${esc(d.c.name)}">${icon('wa')}</button></div>`;
+/* ready, paid and still here: a debt gets its own reminder */
+const uncollected = () => S.state.jobs.filter(j => j.status === 'ready' && !S.debt(j) && daysBetween([j.lastReminder, j.statusAt].sort().at(-1), today()) >= S.state.settings.remindDays);
+const pickupRow = (j, i) => { const c = S.client(j.clientId); return `<div class="item" style="--i:${i}"><a class="grow" href="#/job/${esc(j.id)}">${ava(c)}<span class="txt"><b>${esc(c.name)}</b><small>מוכנה מ-${dayMonth(j.statusAt)}</small></span></a><button class="round wa-b" data-act="wajob" data-id="${esc(j.id)}" aria-label="הודעה בוואטסאפ ל${esc(c.name)}">${icon('wa')}</button></div>`; };
 const emptyBox = (text, act, label) => `<div class="empty"><div class="wig-live" data-wig='{"color":"honey","len":"long","wave":"wavy"}'></div><p>${text}</p>${act ? `<button class="btn main" data-act="${act}">${label}</button>` : ''}</div>`;
 const topBar = (title, right = '', isBack = false, sub = '') => `<header class="top">${isBack ? `<button class="round" data-act="back" aria-label="חזרה">${icon('back')}</button>` : ''}<h1 tabindex="-1">${sub ? `<small>${esc(sub)}</small>` : ''}${esc(title)}</h1>${right}</header>`;
-const wigCard = (j, i) => `<a class="wcard" href="#/job/${esc(j.id)}" style="--i:${i}"><span class="pic">${wigSVG(j.wig)}</span><b>${esc(S.client(j.clientId)?.name)}</b><small>${STATUS[j.status]}</small></a>`;
+const wigCard = (j, i) => `<a class="wcard" href="#/job/${esc(j.id)}" style="--i:${i}">${wigPic(j.wig, j.photos.at(-1) || S.wigPhoto(j.wigId))}<b>${esc(S.client(j.clientId)?.name)}</b><small>${STATUS[j.status]}</small></a>`;
 const kv = (a, b, cls = '') => `<div class="kv ${cls}"><span>${a}</span>${b}</div>`;
 
 /* ---------- pages ---------- */
@@ -85,7 +90,7 @@ const PAGES = {
     /* the same days of last month, so the comparison is fair mid-month */
     const pm = addMonths(m, -1), prev = r2(flow.filter(x => x.date.startsWith(pm) && x.date.slice(8) <= t.slice(8)).reduce((a, x) => a + x.amount, 0));
     const act = s.jobs.filter(j => j.status === 'received' || j.status === 'work'), ready = s.jobs.filter(j => j.status === 'ready'), inShop = [...act, ...ready];
-    const owed = r2(debtors().reduce((a, d) => a + d.sum, 0)), rem = dueReminders();
+    const owed = r2(debtors().reduce((a, d) => a + d.sum, 0)), rem = dueReminders(), wait = uncollected();
     /* anything overdue is counted under today */
     const day = ui.day < t || ui.day > addDays(t, 6) ? t : ui.day;
     const on = d => inShop.filter(j => j.due && (d === t ? j.due <= t : j.due === d)), week = Array.from({ length: 7 }, (_, i) => addDays(t, i)), list = on(day);
@@ -101,11 +106,12 @@ const PAGES = {
     ${s.services.length ? '' : `<div class="sec" style="--i:3"><h2>מחירון</h2><a class="link" href="#/prices">הגדרת שירותים</a></div>`}
     ${s.jobs.length ? `<div class="sec" style="--i:3"><h2>השבוע</h2><a class="link" href="#/calendar">ליומן</a></div><div class="week" style="--i:3">${days}</div>${list.length ? `<div class="list gap">${list.map(jobCard).join('')}</div>` : '<p class="none">אין פאות ביום הזה</p>'}` : ''}
     ${rem.length ? `<div class="sec" style="--i:4"><h2>תזכורות לשליחה</h2><a class="link" href="#/debts">כל החובות</a></div><div class="list">${rem.slice(0, 4).map(debtRow).join('')}</div>` : ''}
+    ${wait.length ? `<div class="sec" style="--i:4"><h2>מחכות לאיסוף</h2></div><div class="list">${wait.map(pickupRow).join('')}</div>` : ''}
     ${inShop.length ? `<div class="sec" style="--i:5"><h2>בסלון עכשיו</h2><button class="link" data-act="tile" data-v="all">כל הפאות</button></div><div class="rail">${inShop.map(wigCard).join('')}</div>` : ''}`;
   },
   jobs() {
     return `${topBar('פאות', '', true)}<div class="find">${icon('search')}<input id="q" type="search" placeholder="חיפוש" aria-label="חיפוש" value="${esc(ui.jobQ)}"></div>
-    <div class="chips">${chips([['active', 'בעבודה'], ['ready', 'מוכנות'], ['owe', 'חוב'], ['delivered', 'נמסרו'], ['all', 'הכל']], ui.jobs, 'jobfilter')}</div><div id="res" style="margin-top:14px">${jobResults()}</div>`;
+    <div class="chips wrapd">${chips([['active', 'בעבודה'], ['ready', 'מוכנות'], ['owe', 'חוב'], ['delivered', 'נמסרו'], ['all', 'הכל']], ui.jobs, 'jobfilter')}</div><div id="res" style="margin-top:14px">${jobResults()}</div>`;
   },
   calendar() {
     const map = Plan.booked(), d = ui.day, l = S.state.jobs.filter(j => j.due === d || (d === today() && j.due && j.due < d && Plan.open(j))), work = l.filter(Plan.open).length, c = Plan.capacity(d), ahead = d >= today(), fest = Plan.events(ui.calM);
@@ -136,7 +142,7 @@ const PAGES = {
     <div class="row2"><div class="tile rose"><b>${money(d)}</b><span>חוב</span></div><div class="tile mint"><b>${money(got)}</b><span>שולם</span></div></div>
     ${d ? `<button class="btn main" data-act="payclient" data-id="${E}">${icon('money')}קבלת תשלום</button>` : ''}
     <button class="btn wa-b" data-act="wacli" data-id="${E}">${icon('wa')}${d ? 'תזכורת בוואטסאפ' : 'הודעה בוואטסאפ'}</button></div>
-    <div class="sec" style="--i:2"><h2>הפאות</h2></div><div class="rail">${S.wigsOf(id).map((w, i) => { const last = S.visits(w.id)[0]; return `<a class="wcard" href="#/wig/${esc(w.id)}" style="--i:${i}"><span class="pic">${wigSVG(w)}</span><b>${esc(wigName(w))}</b><small>${last ? dayLabel(last.created) : 'חדשה'}</small></a>`; }).join('')}<button class="wcard new" data-act="addwig" data-id="${E}">${icon('plus')}<b>פאה חדשה</b></button></div>
+    <div class="sec" style="--i:2"><h2>הפאות</h2></div><div class="rail">${S.wigsOf(id).map((w, i) => { const last = S.visits(w.id)[0]; return `<a class="wcard" href="#/wig/${esc(w.id)}" style="--i:${i}">${wigPic(w, S.wigPhoto(w.id))}<b>${esc(wigName(w))}</b><small>${last ? dayLabel(last.created) : 'חדשה'}</small></a>`; }).join('')}<button class="wcard new" data-act="addwig" data-id="${E}">${icon('plus')}<b>פאה חדשה</b></button></div>
     <button class="btn soft" data-act="newfor" data-id="${E}">${icon('plus')}קבלת פאה</button>
     ${jobs.length ? `<div class="sec"><h2>היסטוריה</h2></div><div class="list">${jobs.map(jobCard).join('')}</div>` : ''}`;
   },
@@ -283,7 +289,7 @@ function message(cid, jobIds, kind, picked = []) {
       /* files are read ahead, because the share menu must open right on the tap */
       const show = async () => {
         label(); if (!home) return;
-        const l = [...new Set([...(S.job(home)?.photos || []), ...jobIds.flatMap(id => S.job(id)?.photos || [])])];
+        const l = [...new Set([...(S.job(home)?.photos || []), ...jobIds.flatMap(id => S.job(id)?.photos || [])])].reverse();
         $('#ph', r).innerHTML = photoAdd('') + l.map(p => `<button class="pk" data-p="${esc(p)}" aria-pressed="${sel.has(p)}" aria-label="צירוף התמונה"><img data-photo="${esc(p)}" alt=""><span class="tick">${icon('check')}</span></button>`).join('');
         loadPhotos($('#ph', r), bag);
         for (const p of l) if (!files.has(p)) { const b = await S.getPhoto(p).catch(() => null); if (b) files.set(p, new File([b], `wig-${files.size + 1}.jpg`, { type: b.type || 'image/jpeg' })); }
@@ -291,7 +297,7 @@ function message(cid, jobIds, kind, picked = []) {
       if (home) {
         $('#ph', r).onchange = async e => {
           const ids = await savePhotos([...e.target.files]); if (!ids.length) return;
-          S.commit(s => { s.jobs.find(x => x.id === home)?.photos.unshift(...ids); }); ids.forEach(p => sel.add(p)); show();
+          S.commit(s => { s.jobs.find(x => x.id === home)?.photos.push(...ids); }); ids.forEach(p => sel.add(p)); show();
         };
         $('#ph', r).onclick = e => { const b = e.target.closest('[data-p]'); if (!b) return; const p = b.dataset.p; sel.delete(p) || sel.add(p); b.setAttribute('aria-pressed', sel.has(p)); label(); };
       }
@@ -458,19 +464,30 @@ function photoSheet(jid, pid) {
 }
 
 /* ---------- taking in a wig ---------- */
+/* a half-filled form is kept on the phone: Android may close the app while its camera is open */
+const DRAFT = 'taltal.draft';
+const keepDraft = (f, open) => { if (DEMO === null) try { f ? localStorage.setItem(DRAFT, JSON.stringify({ f, open, at: Date.now() })) : localStorage.removeItem(DRAFT); } catch (e) { console.warn(e); } };
+function loadDraft() {
+  if (DEMO !== null) return false;
+  try {
+    const d = JSON.parse(localStorage.getItem(DRAFT)); if (!d || !Array.isArray(d.f?.items) || !Array.isArray(d.f.photos)) return false;
+    draft = { ...blank(), ...d.f }; return d.open && Date.now() - d.at < 36e5;
+  } catch { return false; }
+}
 const blank = () => ({ clientId: '', wigId: '', wig: { color: 'chestnut', len: 'long', wave: 'straight', label: '' }, items: [], discount: 0, due: '', auto: true, note: '', photos: [], pay: 'owe', part: '', method: METHODS[0] });
 function jobForm(id, clientId, wigId) {
   const old = id && S.job(id); let f = old ? structuredClone(old) : draft || blank(); if (!old) draft = null;
   if (clientId) { if (f.clientId && f.clientId !== clientId) f = blank(); f.clientId = clientId; }
   if (wigId) f.wigId = wigId; if (!old && !S.wig(f.wigId)) f.wigId = '';
   if (f.clientId && !S.client(f.clientId)) f.clientId = '';
+  const filled = () => f.clientId || f.items.length || f.photos.length || f.note, hold = () => { if (document.hidden && !old && filled()) keepDraft(f, true); };
   let saved = false; const bag = [], sum = () => S.total(f);
   const payHtml = old ? '' : `<h3>תשלום</h3><div class="chips wrapd" id="pay">${opts([['owe', 'חוב'], ['part', 'שולם חלקית'], ['full', 'שולם']], f.pay)}</div><div class="stack" id="paybox"><label class="f" id="partl">סכום ששולם<input id="part" type="number" inputmode="decimal" min="0" value="${esc(f.part)}"></label><div class="chips wrapd" id="met">${opts(METHODS.map(m => [m, m]), f.method)}</div></div>`;
   sheet({
     title: old ? 'עריכת פאה' : 'קבלת פאה', full: true,
     onClose() {
-      letGo(bag);
-      if (!saved && !old && (f.clientId || f.items.length || f.photos.length || f.note)) { draft = f; toast('הטיוטה נשמרה', 'מחיקה', () => { draft = null; }); }
+      letGo(bag); document.removeEventListener('visibilitychange', hold); if (old) return;
+      if (!saved && filled()) { draft = f; keepDraft(f, false); toast('הטיוטה נשמרה', 'מחיקה', () => { draft = null; keepDraft(null); }); } else keepDraft(null);
     },
     html: `<button class="item" id="cli"></button>
     <div class="stack" id="wigbox"></div>
@@ -481,6 +498,7 @@ function jobForm(id, clientId, wigId) {
     ${old ? '<button class="btn bad" id="del">מחיקת הפאה</button>' : ''}
     <div class="foot"><div class="sum"><small>סך הכל</small><span class="n" dir="ltr" id="sum" data-v="${sum()}"></span></div><button class="btn main" id="ok">שמירה</button></div>`,
     onOpen(r) {
+      document.addEventListener('visibilitychange', hold);
       const q = s => $(s, r), refresh = () => { roll(q('#sum'), sum()); when(); };
       /* the first day with enough room, until another day is picked by hand */
       const when = () => {
@@ -490,8 +508,8 @@ function jobForm(id, clientId, wigId) {
       /* the customer's saved wigs; a new one opens the look editor */
       const wigs = () => {
         const mine = f.clientId ? S.wigsOf(f.clientId) : [], box = q('#wigbox');
-        box.innerHTML = `${mine.length ? `<h3>איזו פאה</h3><div class="rail" id="mine">${mine.map(w => `<button class="wcard" data-w="${esc(w.id)}" aria-pressed="${w.id === f.wigId}"><span class="pic">${wigSVG(w)}</span><b>${esc(wigName(w))}</b></button>`).join('')}<button class="wcard new" data-w="" aria-pressed="${!f.wigId}">${icon('plus')}<b>פאה חדשה</b></button></div>` : ''}${f.wigId ? '' : lookHtml(f.wig)}`;
-        if (!f.wigId) wireLook(box, f.wig);
+        box.innerHTML = `${mine.length ? `<h3>איזו פאה</h3><div class="rail" id="mine">${mine.map(w => `<button class="wcard" data-w="${esc(w.id)}" aria-pressed="${w.id === f.wigId}">${wigPic(w, S.wigPhoto(w.id))}<b>${esc(wigName(w))}</b></button>`).join('')}<button class="wcard new" data-w="" aria-pressed="${!f.wigId}">${icon('plus')}<b>פאה חדשה</b></button></div>` : ''}${f.wigId ? '' : lookHtml(f.wig)}`;
+        loadPhotos(box, bag); if (!f.wigId) wireLook(box, f.wig);
         if (mine.length) q('#mine').onclick = e => { const b = e.target.closest('[data-w]'); if (b && b.dataset.w !== f.wigId) { f.wigId = b.dataset.w; const x = $('#mine', r).scrollLeft; wigs(); $('#mine', r).scrollLeft = x; again(); } };
       };
       const again = () => {
@@ -887,12 +905,12 @@ S.onStore({
   change: () => { $('.toast.undo')?.remove(); const y = scrollY; draw(); scrollTo(0, y); ui.refresh?.(); },
   error: () => toast('השמירה נכשלה', '', null, 0),
 });
-let day = today(); document.addEventListener('visibilitychange', () => { if (!document.hidden && day !== today()) { day = today(); draw(); } });
+let day = today(); document.addEventListener('visibilitychange', () => { if (!document.hidden && day !== today()) { day = ui.day = today(); ui.calM = day.slice(0, 7); draw(); } });
 (async () => {
   const [start, arg] = where(); if (['new', 'expense', 'share', 'connect'].includes(start)) history.replaceState(null, '', '#/');
-  let ok = true; try { await S.init(); } catch (e) { console.error(e); ok = false; }
+  const resume = loadDraft(); let ok = true; try { await S.init(draft?.photos); } catch (e) { console.error(e); ok = false; }
   initNav(route); route(false); if (!ok) toast('אין גישה לאחסון, הנתונים לא יישמרו', '', null, 0);
-  const first = !S.state.settings.welcomed && !S.state.clients.length && !S.state.jobs.length && start === 'home'; if (first) welcome();
+  const first = !S.state.settings.welcomed && !S.state.clients.length && !S.state.jobs.length && start === 'home'; if (first) welcome(); else if (resume && !['new', 'expense', 'share', 'connect'].includes(start)) jobForm();
   if (start === 'new') jobForm(); if (start === 'expense') moveForm('out'); const l = start === 'connect' && DEMO === null && Sync.readLink(arg || ''); if (l) connectForm(l); if (start === 'share') takeShared().catch(e => { console.error(e); toast('לא נמצא איש קשר'); });
   navigator.storage?.persist?.().catch(() => {});
   if (ok) Sync.start(photos => { const e = $('#sy'); if (e) e.textContent = syncText(); const row = $('[data-act=sheet] small'); if (row) row.textContent = syncText(); if (photos) draw(); });

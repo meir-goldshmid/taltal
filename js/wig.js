@@ -89,7 +89,7 @@ export function lock(canvas, colors) {
     for (const s of S) {
       c.beginPath();
       for (let x = -12; x <= w + 12; x += 12) {
-        const u = x / w, turn = u * 2.7 + .5 + t / 4200, y = h * .42 + Math.sin(u * 4.4 - t / 2300) * 17 + s.o * 66 * Math.cos(turn) + (s.k - .5) * 30 * Math.sin(turn) + Math.sin(u * 9 + s.k * 6 + t / 1900) * 1.6;
+        const u = x / w, turn = u * 2.7 + .5 + t / 4200, y = h * .49 + Math.sin(u * 4.4 - t / 2300) * 12 + s.o * 54 * Math.cos(turn) + (s.k - .5) * 26 * Math.sin(turn) + Math.sin(u * 9 + s.k * 6 + t / 1900) * 1.6;
         x < 0 ? c.moveTo(x, y) : c.lineTo(x, y);
       }
       const g = c.createLinearGradient(0, 0, w, 0), at = shine + s.o * .22, base = mix(s.c, s.k > .5 ? W : B, s.k > .5 ? .12 : .16), hi = mix(s.c, W, .62);

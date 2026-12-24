@@ -122,6 +122,7 @@ input[type=number]{direction:ltr;text-align:right;-moz-appearance:textfield}inpu
 .photos{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none}.photos .ph{position:relative;flex:none}.photos img{width:90px;height:90px;border-radius:15px;object-fit:cover;display:block;background:var(--field)}.photos .add{width:90px;height:90px;border-radius:15px;border:1.500px dashed #cdbad3;display:grid;place-items:center;color:var(--plum);flex:none;cursor:pointer}
 .ph .round{position:absolute;top:0;left:0;width:36px;height:36px;background:#ffffffe0}.ph .round .i{width:16px}.bigph{width:100%;border-radius:var(--r)}
 .photos .add{align-content:center;gap:2px;font-size:14px}.photos .pk{position:relative;flex:none;padding:0;border-radius:15px}.pk .tick{position:absolute;top:6px;left:6px}.pk[aria-pressed=true] img{box-shadow:inset 0 0 0 3px var(--plum);outline:3px solid var(--plum);outline-offset:-3px}.pk[aria-pressed=false] .tick{display:none}
+.pic{position:relative;overflow:hidden}.pic img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .vh{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
 
 .bars{display:grid;grid-template-columns:repeat(6,1fr);height:176px;margin-top:10px}

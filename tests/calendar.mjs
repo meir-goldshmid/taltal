@@ -1,0 +1,16 @@
+import {boot,W} from './lib.mjs';
+const T=await boot(8106);const {ok}=T;const x=await T.open();const {g,click,shot,txt}=x;
+await g.goto(T.U,{waitUntil:'networkidle0'});await click('[data-x]');await x.seed();
+const r=await g.evaluate(async()=>{const P=await import(new URL('js/plan.js',document.baseURI).href);
+const D=['2026-12-24','2026-12-05','2026-12-12','2026-12-20','2027-03-22','2027-03-23','2027-04-21','2027-04-24','2027-05-25','2027-08-12','2027-10-01','2025-09-25','2024-03-21','2022-08-07','2022-08-06','2026-01-14'];
+const names=new Set;for(let y=2024;y<2045;y++)for(let m=1;m<13;m++)for(const d of P.monthDays(`${y}-${String(m).padStart(2,'0')}`).days){if(/[A-Za-z]/.test(P.hebDate(d)))names.add(P.hebDate(d))}
+const days=P.monthDays('2027-01').days.concat(P.monthDays('2027-02').days);const i0=days.findIndex(d=>P.hebDay(d)==='א');return{let:days.slice(i0,i0+30).map(P.hebDay).join(' '),ev:D.map(d=>[d,P.hebDate(d),P.event(d)].join(' ')),bad:[...names],m:['2026-12','2027-10','2027-02'].map(P.hebMonths),list:P.events('2027-04').map(e=>e.name+e.from.slice(8)+'-'+e.to.slice(8))}});
+console.log(JSON.stringify(r,null,1));
+const has=(d,t)=>ok(r.ev.find(e=>e.startsWith(d)).endsWith(t),d+' '+t);
+ok(r.let==='א ב ג ד ה ו ז ח ט י יא יב יג יד טו טז יז יח יט כ כא כב כג כד כה כו כז כח כט ל','day letters: '+r.let);ok(!r.bad.length,'every Hebrew month has a name');has('2026-12-24','י״ד בטבת ');has('2026-12-05','חנוכה');has('2026-12-12','חנוכה');has('2026-12-20','עשרה בטבת');has('2027-03-22','תענית אסתר');has('2027-03-23','פורים');has('2027-04-21','ערב פסח');has('2027-04-24','חול המועד פסח');has('2027-05-25','ל״ג בעומר');has('2027-08-12','תשעה באב');has('2027-10-01','ערב ראש השנה');has('2024-03-21','תענית אסתר');has('2022-08-07','תשעה באב');has('2022-08-06','ט׳ באב ');has('2025-09-25','צום גדליה');
+ok(r.m[0]==='כסלו - טבת תשפ״ז','month heading '+r.m);
+await click('!#nav a','יומן');await shot('27-cal');await g.evaluate(()=>scrollTo(0,500));await shot('28-fest');await g.evaluate(()=>scrollTo(0,0));for(let i=0;i<4;i++)await click('[data-act=calm][data-v="1"]');await click('.fd','ערב פסח');ok((await txt('.sec h2')).includes('ערב פסח'),'holiday row opens its day');await shot('29-april');
+
+await click('!#nav a','לקוחות');await click('a.item','שרה');await click('[data-act=wacli]');const m=await x.val('#t');console.log(m);ok(m.startsWith('היי שרה, ')&&!m.includes('הסלון'),'first name, no signature');await shot('30-remind');for(const k of['התקבלה','מוכנה','התשלום']){await click('#k button',k);console.log('---\n'+await x.val('#t'))}
+const mg=await g.evaluate(async()=>{const S=await import(new URL('js/store.js',document.baseURI).href);const t=S.clean({settings:{templates:{paid:'היי {שם}, התשלום הגיע, תודה רבה.\nשולם {שולם}\nנתראה בפעם הבאה\n{עסק}',ready:'שלי'}}}).settings.templates;return t.paid===S.TEMPLATES.paid&&t.ready==='שלי'});ok(mg,'old wording updates, edited wording stays');
+await click('[data-x]');await click('!#nav button');ok(await g.evaluate(()=>!!document.querySelector('#disc').offsetHeight&&!!document.querySelector('#note').offsetHeight&&!document.querySelector('details')),'discount and notes always visible');await g.evaluate(()=>document.querySelector('#note').scrollIntoView({block:'center'}));await shot('31-fields');await T.end();

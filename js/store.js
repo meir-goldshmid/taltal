@@ -91,14 +91,14 @@ const tx = (store, mode, fn) => new Promise((ok, no) => {
 });
 
 async function reload() { const s = await tx('kv', 'readonly', o => o.get('state')); if (s) state = clean(s); return !!s; }
-export async function init() {
+export async function init(keep = []) {
   const r = indexedDB.open(DB, 1);
   r.onupgradeneeded = () => { r.result.createObjectStore('kv'); r.result.createObjectStore('photos'); };
   db = await req(r);
   db.onversionchange = () => db.close();
   if (DEMO) state = fresh(); else if (!await reload()) await save();
   if (DEMO !== null) { if (DEMO !== 'empty' && !state.clients.length) (await import('./demo.js')).fill(state); await save(); }
-  sweep().catch(() => {});
+  sweep(keep).catch(() => {});
 }
 async function save() { await tx('kv', 'readwrite', o => o.put(state, 'state')); chan?.postMessage(1); }
 const persist = () => { hooks.dirty(); return save().catch(e => { console.error(e); hooks.error(); }); };
@@ -114,8 +114,8 @@ export function replaceState(s) { state = clean(s); persist(); hooks.change(); }
 export const putPhoto = (id, blob) => tx('photos', 'readwrite', o => o.put(blob, id));
 export const getPhoto = id => tx('photos', 'readonly', o => o.get(id));
 /* photos nobody points at, kept a day so undo still works */
-async function sweep() {
-  const used = new Set(state.jobs.flatMap(j => j.photos));
+async function sweep(keep) {
+  const used = new Set([...keep, ...state.jobs.flatMap(j => j.photos)]);
   const old = Date.now() - 864e5;
   for (const id of await tx('photos', 'readonly', o => o.getAllKeys()))
     if (!used.has(id) && (parseInt(String(id).slice(0, 8), 36) || 0) < old) await tx('photos', 'readwrite', o => o.delete(id));
@@ -133,6 +133,8 @@ export const job = id => state.jobs.find(j => j.id === id);
 export const wig = id => state.wigs.find(w => w.id === id);
 export const wigsOf = id => state.wigs.filter(w => w.clientId === id);
 export const visits = id => state.jobs.filter(j => j.wigId === id).sort((a, b) => a.created < b.created ? 1 : -1);
+/* the newest real photo of a wig */
+export const wigPhoto = id => visits(id).find(j => j.photos.length)?.photos.at(-1) || '';
 export const jobsOf = id => state.jobs.filter(j => j.clientId === id);
 export const clientDebt = id => r2(jobsOf(id).reduce((a, j) => a + debt(j), 0));
 export const cashflow = () => [

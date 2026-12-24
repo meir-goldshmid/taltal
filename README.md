@@ -12,3 +12,4 @@ Static PWA, no build and no server. Data lives in IndexedDB on the device.
 - `preview.cmd` opens a local phone-sized preview with sample data (`preview.html`, `?demo`). It never touches real data.
 - The app is a share target: a contact card shared from the phone arrives through `sw.js` (`/share`).
 - On every release bump `VERSION` in `sw.js`, and add new files to `FILES` there.
+- Tests: `cd tests`, `npm i`, `npm test` (needs Chrome installed). Every part runs in parallel, screenshots land in `tests/shots`.

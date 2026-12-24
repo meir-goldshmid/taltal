@@ -1,6 +1,8 @@
 export const $ = (s, r = document) => r.querySelector(s);
 export const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 export const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+/* the preview keeps its own sample data */
+export const DEMO = new URLSearchParams(globalThis.location?.search).get('demo');
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 export const num = v => { const n = Math.round(parseFloat(v) * 100) / 100; return Number.isFinite(n) && n > 0 ? Math.min(n, 9999999) : 0; };
 export const r2 = n => Math.round(n * 100) / 100;

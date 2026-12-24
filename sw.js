@@ -1,7 +1,7 @@
 /* Bump VERSION on every release: it is what triggers the update prompt. */
-const VERSION = '1.1.0', PRE = 'taltal-', CACHE = PRE + VERSION;
-const FILES = ['./', 'css/app.css', 'js/app.js', 'js/util.js', 'js/store.js', 'js/wig.js', 'js/ui.js', 'js/sync.js', 'js/sheet-script.txt', 'manifest.webmanifest',
-  'fonts/frank-hebrew.woff2', 'fonts/frank-latin.woff2', 'fonts/assistant-hebrew.woff2', 'fonts/assistant-latin.woff2',
+const VERSION = '1.2.0', PRE = 'taltal-', CACHE = PRE + VERSION;
+const FILES = ['./', 'css/app.css', 'js/app.js', 'js/util.js', 'js/store.js', 'js/wig.js', 'js/ui.js', 'js/sync.js', 'js/plan.js', 'js/demo.js', 'preview.html', 'js/sheet-script.txt', 'manifest.webmanifest',
+  'fonts/rubik-hebrew.woff2', 'fonts/rubik-latin.woff2',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' }))))));
 /* other apps share this origin, so only this app's caches are touched */
@@ -12,7 +12,7 @@ self.addEventListener('fetch', e => {
   if (e.request.method === 'POST' && u.origin === location.origin && u.pathname.endsWith('/share')) return e.respondWith(shared(e.request));
   if (e.request.method !== 'GET' || u.origin !== location.origin) return;
   e.respondWith(caches.open(CACHE).then(async c => {
-    const hit = await c.match(e.request.mode === 'navigate' ? './' : e.request, { ignoreSearch: true });
+    const hit = await c.match(e.request.mode === 'navigate' && !u.pathname.endsWith('preview.html') ? './' : e.request, { ignoreSearch: true });
     return hit || fetch(e.request);
   }));
 });

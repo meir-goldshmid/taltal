@@ -1,7 +1,8 @@
-import { $, $$, esc, uid, num, r2, fmt, money, iso, parse, today, addDays, daysBetween, dayLabel, fullDate, monthLabel, addMonths, waPhone, showPhone, parseVcf, parseText, bestTel } from './util.js';
+import { DEMO, $, $$, esc, uid, num, r2, fmt, money, iso, parse, today, addDays, daysBetween, dayLabel, fullDate, monthLabel, addMonths, waPhone, showPhone, parseVcf, parseText, bestTel } from './util.js';
 import * as S from './store.js';
 import { COLORS, LENS, WAVES, wigName, wigSVG, liveWig, lock, curls, still } from './wig.js';
 import * as Sync from './sync.js';
+import * as Plan from './plan.js';
 import { icon, sheet, closeSheets, toast, roll, go, back, initNav, markSeen } from './ui.js';
 
 const view = $('#view');
@@ -10,9 +11,35 @@ const ORDER = Object.keys(STATUS);
 const METHODS = ['ביט', 'מזומן', 'אשראי', 'העברה', 'צ׳ק'];
 const OUT_CATS = ['חומרים', 'ציוד', 'שכירות', 'נסיעות', 'פרסום', 'אחר'], IN_CATS = ['מכירת פאה', 'השכרת פאה', 'אחר'];
 const MSG = { received: 'התקבלה', ready: 'מוכנה', remind: 'תזכורת תשלום', paid: 'התשלום התקבל' };
-const ui = { jobs: 'active', jobQ: '', cliQ: '', month: today().slice(0, 7), day: today(), setup: false };
+const ui = { jobs: 'active', jobQ: '', cliQ: '', month: today().slice(0, 7), day: today(), calM: today().slice(0, 7), refresh: null };
 const SUGGEST = ['סירוק', 'חפיפה', 'פן', 'בייביליס', 'צביעה', 'תספורת', 'גוונים', 'שורשים', 'החלקה', 'תיקון', 'הוספת שיער', 'החלפת לייס'];
-const newSvc = (name, price = 0) => ({ id: uid(), name, price, cat: '' });
+const newSvc = (name, price = 0, mins = 60) => ({ id: uid(), name, price, mins, cat: '' });
+const longDay = d => parse(d).toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'long' });
+const timeSelect = (attr, v) => `<select class="time" ${attr}>${[...new Set([...Plan.TIMES, v])].sort((x, y) => x - y).map(m => `<option value="${m}" ${m === v ? 'selected' : ''}>${m ? Plan.timeText(m) : 'ללא זמן'}</option>`).join('')}</select>`;
+/* services with their price and time: the price list page and the first-run screens */
+const svcEditor = () => {
+  const l = S.state.services, more = SUGGEST.filter(n => !l.some(s => s.name === n));
+  return `<div class="list">${l.map((s, i) => `<div class="item sv" style="--i:${i}"><button class="grow" data-act="svc" data-id="${esc(s.id)}"><b>${esc(s.name)}</b>${icon('edit')}</button><div class="sv2">${timeSelect(`data-mins="${esc(s.id)}" aria-label="זמן ${esc(s.name)}"`, s.mins)}<span class="pw"><input class="price" type="number" inputmode="decimal" min="0" placeholder="מחיר" aria-label="מחיר ${esc(s.name)}" data-price="${esc(s.id)}" value="${s.price || ''}"></span></div></div>`).join('')}</div>
+    <div class="chips wrapd gap">${more.map(n => `<button class="chip" data-act="suggest" data-v="${esc(n)}">${icon('plus')}${esc(n)}</button>`).join('')}<button class="chip" data-act="svc">${icon('plus')}שירות אחר</button></div>`;
+};
+/* a month: how full each day is */
+const dayState = (d, map) => { const c = Plan.capacity(d), m = map.get(d) || 0; return { c, m, full: c > 0 && c - m < 15, part: c ? Math.min(1, m / c) : m ? 1 : 0 }; };
+const monthGrid = (m, sel, map, act, noPast) => {
+  const { lead, days } = Plan.monthDays(m), t = today();
+  const cell = d => { const s = dayState(d, map); return `<button data-act="${act}" data-v="${d}" class="${s.c ? '' : 'off'} ${s.full ? 'full' : ''} ${d === t ? 'today' : ''} ${d < t ? 'past' : ''}" aria-pressed="${d === sel}" ${noPast && d < t ? 'disabled' : ''} aria-label="${longDay(d)}${s.full ? ', מלא' : ''}">${+d.slice(8)}<i><u style="width:${s.part * 100}%"></u></i></button>`; };
+  return `<div class="mbar"><button class="round" data-act="${act}m" data-v="-1" aria-label="חודש קודם" ${noPast && m <= t.slice(0, 7) ? 'disabled style="opacity:.35"' : ''}>${icon('back')}</button><b>${monthLabel(m)}</b><button class="round" data-act="${act}m" data-v="1" aria-label="חודש הבא">${icon('next')}</button></div>
+  <div class="cal">${[...'אבגדהוש'].map(x => `<small>${x}׳</small>`).join('')}${'<span></span>'.repeat(lead)}${days.map(cell).join('')}</div>`;
+};
+const roomText = (d, map) => { const s = dayState(d, map); return !s.c ? Plan.holiday(d) || 'לא עובדים' : s.full ? 'היום מלא' : 'פנוי ' + Plan.timeText(s.c - s.m); };
+/* choosing how a wig looks */
+const names = o => Object.entries(o).map(([k, v]) => [k, v[0]]);
+const lookHtml = w => `<div class="stage"><div class="wig-live"></div><div class="opts"><div class="swatches" id="col">${Object.entries(COLORS).map(([k, [n, h]]) => `<button class="sw" data-v="${k}" aria-pressed="${k === w.color}" aria-label="${n}"><i style="background:${h}"></i></button>`).join('')}</div><div class="chips wrapd" id="len">${opts(names(LENS), w.len)}</div></div><div class="chips wrapd" id="wav">${opts(names(WAVES), w.wave)}</div></div><label class="f">שם הפאה<input id="lab" maxlength="80" autocomplete="off" placeholder="${esc(wigName({ ...w, label: '' }))}" value="${esc(w.label)}"></label>`;
+function wireLook(r, w) {
+  const live = liveWig($('.wig-live', r), w), lab = $('#lab', r);
+  for (const [box, key] of [['#col', 'color'], ['#len', 'len'], ['#wav', 'wave']]) pick($(box, r), v => { w[key] = v; live.set(w); lab.placeholder = wigName({ ...w, label: '' }); });
+  lab.oninput = () => { w.label = lab.value.trim(); };
+}
+const lookOf = ({ color, len, wave, label }) => ({ color, len, wave, label });
 let draft = null, installEvt = null;
 const hasContacts = 'contacts' in navigator && 'select' in navigator.contacts;
 
@@ -59,24 +86,41 @@ const PAGES = {
     const act = s.jobs.filter(j => j.status === 'received' || j.status === 'work'), ready = s.jobs.filter(j => j.status === 'ready'), inShop = [...act, ...ready];
     const owed = r2(debtors().reduce((a, d) => a + d.sum, 0)), rem = dueReminders();
     /* anything overdue is counted under today */
-    if (ui.day < t || ui.day > addDays(t, 6)) ui.day = t;
-    const on = d => inShop.filter(j => j.due && (d === t ? j.due <= t : j.due === d)), week = Array.from({ length: 7 }, (_, i) => addDays(t, i)), list = on(ui.day);
+    const day = ui.day < t || ui.day > addDays(t, 6) ? t : ui.day;
+    const on = d => inShop.filter(j => j.due && (d === t ? j.due <= t : j.due === d)), week = Array.from({ length: 7 }, (_, i) => addDays(t, i)), list = on(day);
     const sy = Sync.info(), bk = s.settings.lastBackup || s.settings.since;
     const needBk = s.jobs.length > 0 && (sy ? sy.dirty && daysBetween(sy.at ? iso(new Date(sy.at)) : t, t) >= 3 : daysBetween(bk, t) >= 14);
     const date = new Date().toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'long' });
-    const days = week.map(d => `<button data-act="day" data-v="${d}" aria-pressed="${d === ui.day}" class="h${Math.min(2, on(d).length)}" aria-label="${dayLabel(d)}, ${on(d).length} מסירות">${'אבגדהוש'[parse(d).getDay()]}׳<b>${+d.slice(8)}</b><i></i></button>`).join('');
+    const days = week.map(d => `<button data-act="day" data-v="${d}" aria-pressed="${d === day}" class="h${Math.min(2, on(d).length)}" aria-label="${dayLabel(d)}, ${on(d).length} פאות">${'אבגדהוש'[parse(d).getDay()]}׳<b>${+d.slice(8)}</b><i></i></button>`).join('');
     return `${topBar(s.settings.biz || 'תלתל', `<button class="round" data-act="search" aria-label="חיפוש">${icon('search')}</button><a class="round" href="#/settings" aria-label="הגדרות">${icon('gear')}</a>`, false, date)}
     <a class="hero" href="#/money" style="--i:1"><small>הכנסות החודש</small><span class="big n" dir="ltr" data-roll="${inc}" data-key="inc"></span>${prev ? `<span class="vs"><span dir="ltr">${inc >= prev ? '+' : '−'}${fmt(Math.round(Math.abs(inc - prev) / prev * 100))}%</span> מחודש שעבר</span>` : ''}<canvas id="lock"></canvas></a>
     <div class="stats" style="--i:2"><button data-act="tile" data-v="active"><b>${act.length}</b><span>בעבודה</span></button><button data-act="tile" data-v="ready"><b>${ready.length}</b><span>מוכנות</span></button><a href="#/debts"><b class="${owed ? 'owe-t' : ''}"><span class="n" dir="ltr" data-roll="${owed}" data-key="owed"></span></b><span>חובות</span></a></div>
     ${needBk ? `<div class="sec" style="--i:3"><h2>גיבוי</h2><button class="link" data-act="${sy ? 'sheet' : 'backup'}">גיבוי עכשיו</button></div>` : ''}
+    <button class="btn main big-go" style="--i:2" data-act="new">${icon('plus')}קבלת פאה</button>
     ${s.services.length ? '' : `<div class="sec" style="--i:3"><h2>מחירון</h2><a class="link" href="#/prices">הגדרת שירותים</a></div>`}
-    ${s.jobs.length ? `<div class="sec" style="--i:3"><h2>מסירות</h2></div><div class="week" style="--i:3">${days}</div>${list.length ? `<div class="list gap">${list.map(jobCard).join('')}</div>` : '<p class="none">אין מסירות</p>'}` : emptyBox('אין פאות עדיין', 'new', 'קבלת פאה')}
+    ${s.jobs.length ? `<div class="sec" style="--i:3"><h2>השבוע</h2><a class="link" href="#/calendar">ליומן</a></div><div class="week" style="--i:3">${days}</div>${list.length ? `<div class="list gap">${list.map(jobCard).join('')}</div>` : '<p class="none">אין פאות ביום הזה</p>'}` : ''}
     ${rem.length ? `<div class="sec" style="--i:4"><h2>תזכורות לשליחה</h2><a class="link" href="#/debts">כל החובות</a></div><div class="list">${rem.slice(0, 4).map(debtRow).join('')}</div>` : ''}
-    ${inShop.length ? `<div class="sec" style="--i:5"><h2>בסלון עכשיו</h2></div><div class="rail">${inShop.map(wigCard).join('')}</div>` : ''}`;
+    ${inShop.length ? `<div class="sec" style="--i:5"><h2>בסלון עכשיו</h2><button class="link" data-act="tile" data-v="all">כל הפאות</button></div><div class="rail">${inShop.map(wigCard).join('')}</div>` : ''}`;
   },
   jobs() {
-    return `${topBar('פאות')}<div class="find">${icon('search')}<input id="q" type="search" placeholder="חיפוש" aria-label="חיפוש" value="${esc(ui.jobQ)}"></div>
+    return `${topBar('פאות', '', true)}<div class="find">${icon('search')}<input id="q" type="search" placeholder="חיפוש" aria-label="חיפוש" value="${esc(ui.jobQ)}"></div>
     <div class="chips">${chips([['active', 'בעבודה'], ['ready', 'מוכנות'], ['owe', 'חוב'], ['delivered', 'נמסרו'], ['all', 'הכל']], ui.jobs, 'jobfilter')}</div><div id="res" style="margin-top:14px">${jobResults()}</div>`;
+  },
+  calendar() {
+    const map = Plan.booked(), d = ui.day, l = S.state.jobs.filter(j => j.due === d || (d === today() && j.due && j.due < d && Plan.open(j))), work = l.filter(Plan.open).length, c = Plan.capacity(d), ahead = d >= today();
+    return `${topBar('יומן')}<div class="card" style="--i:1">${monthGrid(ui.calM, d, map, 'cal')}</div>
+    <div class="sec" style="--i:2"><h2>${longDay(d)}</h2></div><div class="room" style="--i:2">${ahead ? `<span class="tag ${dayState(d, map).full ? 'owe' : c ? 'paid' : 'part'}">${roomText(d, map)}</span><button class="link" data-act="dayoff" data-v="${d}">${c ? 'יום חופש' : 'לפתוח את היום'}</button>` : ''}</div>
+    ${l.length ? `<div class="list gap">${l.map(jobCard).join('')}</div>` : '<p class="none">אין פאות ביום הזה</p>'}${work && !c && ahead ? `<button class="btn gap" data-act="movejobs" data-v="${d}">${icon('cal')}העברה לימים פנויים</button>` : ''}`;
+  },
+  /* one wig and everything ever done to it */
+  wig(id) {
+    const w = S.wig(id); if (!w) return null;
+    const c = S.client(w.clientId), l = S.visits(id), E = esc(id), pics = l.flatMap(j => j.photos.map(p => [j.id, p]));
+    return `${topBar(c.name, `<button class="round" data-act="editwig" data-id="${E}" aria-label="עריכה">${icon('edit')}</button>`, true)}
+    <div class="show" style="--i:1"><div class="wig-live" data-wig="${esc(JSON.stringify(lookOf(w)))}"></div><h2>${esc(wigName(w))}</h2><small>${[w.label && wigName({ ...w, label: '' }), WAVES[w.wave]?.[0]].filter(Boolean).join(', ')}</small></div>
+    <button class="btn main big-go" style="--i:2" data-act="newwig" data-id="${E}">${icon('plus')}קבלת הפאה</button>
+    ${pics.length ? `<div class="sec"><h2>תמונות</h2></div><div class="photos">${pics.map(([j, p]) => `<div class="ph"><button data-act="photo" data-id="${esc(j)}" data-v="${esc(p)}" aria-label="תמונה"><img data-photo="${esc(p)}" alt=""></button></div>`).join('')}</div>` : ''}
+    <div class="sec" style="--i:3"><h2>היסטוריה</h2></div>${l.length ? `<div class="list">${l.map((j, i) => `<a class="item visit" href="#/job/${esc(j.id)}" style="--i:${i}"><span class="txt"><b>${fullDate(j.created)}</b><small>${esc(j.items.map(x => x.name).join(', '))}</small>${j.note ? `<small>${esc(j.note)}</small>` : ''}</span><span class="end">${money(S.total(j))}${payTag(j)}</span></a>`).join('')}</div>` : '<p class="none">אין היסטוריה</p>'}`;
   },
   clients() {
     return `${topBar('לקוחות', `<button class="round" data-act="newclient" aria-label="לקוח חדש">${icon('plus')}</button>`)}
@@ -90,7 +134,9 @@ const PAGES = {
     <div class="row2"><div class="tile rose"><b>${money(d)}</b><span>חוב</span></div><div class="tile mint"><b>${money(got)}</b><span>שולם</span></div></div>
     ${d ? `<button class="btn main" data-act="payclient" data-id="${E}">${icon('money')}קבלת תשלום</button>` : ''}
     <button class="btn wa-b" data-act="wacli" data-id="${E}">${icon('wa')}${d ? 'תזכורת בוואטסאפ' : 'הודעה בוואטסאפ'}</button></div>
-    <div class="sec" style="--i:2"><h2>פאות</h2><button class="link" data-act="newfor" data-id="${E}">קבלת פאה</button></div><div class="list">${jobs.map(jobCard).join('')}</div>`;
+    <div class="sec" style="--i:2"><h2>הפאות</h2></div><div class="rail">${S.wigsOf(id).map((w, i) => { const last = S.visits(w.id)[0]; return `<a class="wcard" href="#/wig/${esc(w.id)}" style="--i:${i}"><span class="pic">${wigSVG(w)}</span><b>${esc(wigName(w))}</b><small>${last ? dayLabel(last.created) : 'חדשה'}</small></a>`; }).join('')}<button class="wcard new" data-act="addwig" data-id="${E}">${icon('plus')}<b>פאה חדשה</b></button></div>
+    <button class="btn soft" data-act="newfor" data-id="${E}">${icon('plus')}קבלת פאה</button>
+    ${jobs.length ? `<div class="sec"><h2>היסטוריה</h2></div><div class="list">${jobs.map(jobCard).join('')}</div>` : ''}`;
   },
   job(id) {
     const j = S.job(id); if (!j) return null;
@@ -98,7 +144,8 @@ const PAGES = {
     const steps = ORDER.map((s, i) => `<button data-act="status" data-id="${E}" data-v="${s}" class="${i <= k ? 'on' : ''} ${i === k ? 'now' : ''}" ${i === k ? 'aria-current="step"' : ''}><i>${icon('check')}</i>${STATUS[s]}</button>`).join('');
     const pays = j.payments.map(x => `<div class="kv" style="align-items:center;padding:2px 0"><span>${dayLabel(x.date)}${x.method ? ' · ' + esc(x.method) : ''}</span><span class="mid">${money(x.amount)}<button class="round" data-act="delpay" data-id="${E}" data-v="${esc(x.id)}" aria-label="מחיקת תשלום">${icon('trash')}</button></span></div>`).join('');
     return `${topBar(c.name, `<button class="round" data-act="share" data-id="${E}" aria-label="שיתוף סיכום">${icon('share')}</button><button class="round" data-act="editjob" data-id="${E}" aria-label="עריכה">${icon('edit')}</button>`, true)}
-    <a class="show" href="#/client/${esc(c.id)}" style="--i:1"><div class="wig-live" data-wig="${esc(JSON.stringify(j.wig))}"></div><h2>${esc(wigName(j.wig))}</h2><small>${[WAVES[j.wig.wave]?.[0], 'התקבלה ' + dayLabel(j.created), j.due && 'מסירה ' + dayLabel(j.due)].filter(Boolean).join(' · ')}</small>${payTag(j)}</a>
+    <a class="show" href="#/wig/${esc(j.wigId)}" style="--i:1"><div class="wig-live" data-wig="${esc(JSON.stringify(j.wig))}"></div><h2>${esc(wigName(j.wig))}</h2><small>${[WAVES[j.wig.wave]?.[0], 'התקבלה ' + dayLabel(j.created), Plan.timeText(Plan.minutes(j))].filter(Boolean).join(' · ')}</small>${payTag(j)}</a>
+    <div class="list gap" style="--i:2"><a class="item" href="#/client/${esc(c.id)}">${who(c)}${icon('next')}</a><button class="item" data-act="when" data-id="${E}"><span class="ava lilac">${icon('cal')}</span><span class="txt"><b>${j.due ? longDay(j.due) : 'בחירת תאריך'}</b></span><span class="link">שינוי</span></button></div>
     <div class="card gap" style="--i:2"><div class="steps" style="--p:${k / 3}">${steps}</div></div>
     <div class="row2 gap" style="--i:3"><button class="btn main" data-act="pay" data-id="${E}" ${b <= 0 ? 'disabled' : ''}>${icon('money')}תשלום</button><button class="btn wa-b" data-act="wajob" data-id="${E}">${icon('wa')}הודעה</button></div>
     <div class="card gap" style="--i:4">${j.items.map(i => kv(esc(i.name) + (i.qty > 1 ? ` <span class="n" dir="ltr">×${i.qty}</span>` : ''), money(i.price * i.qty))).join('')}${j.discount ? kv('הנחה', money(-j.discount)) : ''}${kv('סך הכל', money(S.total(j)), 't')}${p ? kv('שולם', money(p)) : ''}${b ? kv(b > 0 ? 'יתרה' : 'זיכוי', money(Math.abs(b)), 't ' + (b > 0 ? 'owe-t' : 'ok-t')) : ''}</div>
@@ -132,20 +179,15 @@ const PAGES = {
     ${best.length ? `<div class="sec"><h2>שירותים מובילים</h2></div><div class="card" style="padding-bottom:6px">${best.map(([n, v]) => `<div class="kv" style="border:0;padding:0"><span>${esc(n)}</span>${money(v)}</div><div class="meter"><i style="width:${v / best[0][1] * 100}%"></i></div>`).join('')}</div>` : ''}
     ${rows ? `<div class="sec"><h2>תנועות</h2></div><div class="list">${rows}</div>` : ''}`;
   },
-  prices() {
-    const l = S.state.services, more = SUGGEST.filter(n => !l.some(s => s.name === n));
-    return `${topBar('מחירון', `<button class="round" data-act="svc" aria-label="שירות חדש">${icon('plus')}</button>`, !ui.setup)}
-    <div class="list">${l.map((s, i) => `<div class="item" style="--i:${i}"><button class="grow" data-act="svc" data-id="${esc(s.id)}" style="padding-inline-start:10px"><span class="txt"><b>${esc(s.name)}</b></span></button><span class="pw"><input class="price" type="number" inputmode="decimal" min="0" placeholder="מחיר" aria-label="מחיר ${esc(s.name)}" data-price="${esc(s.id)}" value="${s.price || ''}"></span></div>`).join('')}</div>
-    ${more.length ? `<div class="sec"><h2>הוספת שירותים</h2></div><div class="chips wrapd">${more.map(n => `<button class="chip" data-act="suggest" data-v="${esc(n)}">${icon('plus')}${esc(n)}</button>`).join('')}<button class="chip" data-act="svc">${icon('plus')}שירות אחר</button></div>` : ''}
-    ${ui.setup ? '<button class="btn main" style="margin-top:28px" data-act="setupdone">סיום</button>' : ''}`;
-  },
+  prices() { return `${topBar('מחירון', '', true)}${svcEditor()}`; },
   settings() {
     const s = S.state.settings;
     const row = (act, ic, t, sub = '') => `<button class="item" data-act="${act}" style="padding-inline:16px">${icon(ic)}<span class="txt"><b>${t}</b>${sub ? `<small>${sub}</small>` : ''}</span></button>`;
     return `${topBar('הגדרות', '', true)}<div class="card stack" style="--i:1"><label class="f">שם העסק<input data-set="biz" maxlength="80" value="${esc(s.biz)}"></label><label class="f">קישור לתשלום<input data-set="payLink" type="url" dir="ltr" maxlength="300" value="${esc(s.payLink)}"></label><label class="f">ימים בין תזכורות<input data-set="remindDays" type="number" inputmode="numeric" min="1" value="${s.remindDays}"></label></div>
-    <div class="list gap">${row('prices', 'tag', 'מחירון')}${row('templates', 'msg', 'נוסח הודעות')}${row('vcf', 'book', 'ייבוא קובץ אנשי קשר')}${row('sheet', 'cloud', 'גיבוי ל-Google Sheets', syncText())}${row('backup', 'share', 'גיבוי לקובץ', s.lastBackup ? 'גיבוי אחרון ' + dayLabel(s.lastBackup) : '')}${row('restore', 'down', 'שחזור מקובץ')}${installEvt ? row('install', 'plus', 'התקנה במסך הבית') : ''}</div>`;
+    <div class="list gap">${row('prices', 'tag', 'מחירון וזמנים')}${row('hours', 'cal', 'ימי עבודה', workText())}${row('alarm', 'msg', 'תזכורת יומית ביומן')}${row('templates', 'msg', 'נוסח הודעות')}${row('vcf', 'book', 'ייבוא קובץ אנשי קשר')}${row('sheet', 'cloud', 'גיבוי ל-Google Sheets', syncText())}${row('backup', 'share', 'גיבוי לקובץ', s.lastBackup ? 'גיבוי אחרון ' + dayLabel(s.lastBackup) : '')}${row('restore', 'down', 'שחזור מקובץ')}${row('welcome', 'home', 'הגדרה מההתחלה')}${installEvt ? row('install', 'plus', 'התקנה במסך הבית') : ''}</div>`;
   },
 };
+const workText = () => { const s = S.state.settings; return s.week.map((x, i) => x ? 'אבגדהוש'[i] + '׳' : '').filter(Boolean).join(' ') + ' · ' + Plan.timeText(s.hours * 60) + ' ביום'; };
 const clock = t => { const d = new Date(t); return `${dayLabel(iso(d))} ${d.toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' })}`; };
 const SYNC_ERR = { net: 'אין חיבור לגיליון', code: 'קוד שגוי', device: 'הגיליון מחובר לטלפון אחר', script: 'שגיאה בגיליון' };
 function syncText() {
@@ -171,8 +213,8 @@ function clientResults() {
 }
 
 /* ---------- drawing ---------- */
-const TABS = [['home', '#/', 'בית', 'home'], ['jobs', '#/jobs', 'פאות', 'wig'], null, ['clients', '#/clients', 'לקוחות', 'people'], ['money', '#/money', 'כספים', 'money']];
-const PARENT = { job: 'jobs', client: 'clients', debts: 'home', prices: 'home', settings: 'home' };
+const TABS = [['home', '#/', 'בית', 'home'], ['calendar', '#/calendar', 'יומן', 'cal'], null, ['clients', '#/clients', 'לקוחות', 'people'], ['money', '#/money', 'כספים', 'money']];
+const PARENT = { job: 'home', jobs: 'home', wig: 'clients', client: 'clients', debts: 'home', prices: 'home', settings: 'home' };
 $('#nav').innerHTML = TABS.map(t => t ? `<a href="${t[1]}" data-tab="${t[0]}">${icon(t[3])}${t[2]}</a>` : `<button data-act="new" aria-label="קבלת פאה">${icon('plus')}</button>`).join('');
 const scrolls = {}; let here = null, urls = [];
 const where = () => { const [p, id] = location.hash.replace(/^#\/?/, '').split('/'); return [p || 'home', id && decodeURIComponent(id)]; };
@@ -320,7 +362,7 @@ function clientForm(id, preset = {}, done) {
       };
       if (id) $('#del', r).onclick = async () => {
         if (S.jobsOf(id).length) return toast('אי אפשר למחוק לקוח עם פאות');
-        await closeSheets(1); go('#/clients', { replace: true }); undoable('הלקוח נמחק', s => { s.clients = s.clients.filter(x => x.id !== id); });
+        await closeSheets(1); go('#/clients', { replace: true }); undoable('הלקוח נמחק', s => { s.clients = s.clients.filter(x => x.id !== id); s.wigs = s.wigs.filter(w => w.clientId !== id); });
       };
     },
   });
@@ -340,6 +382,21 @@ function clientPicker(fn) {
         const old = byPhone(x.phone); if (old) return choose(old.id);
         const id = uid(); S.commit(s => s.clients.push({ id, name: x.name, phone: x.phone, note: '', created: today() })); choose(id);
       };
+    },
+  });
+}
+
+function wigForm(id, clientId) {
+  const old = id && S.wig(id), w = old ? lookOf(old) : { color: 'chestnut', len: 'long', wave: 'straight', label: '' };
+  sheet({
+    title: old ? 'עריכת פאה' : 'פאה חדשה', html: `${lookHtml(w)}<button class="btn main" id="ok">שמירה</button>${old && !S.visits(id).length ? '<button class="btn bad" id="del">מחיקה</button>' : ''}`,
+    onOpen(r) {
+      wireLook(r, w);
+      $('#ok', r).onclick = async () => {
+        await closeSheets(1);
+        S.commit(s => { if (!old) return s.wigs.push({ id: uid(), clientId, ...w, created: today() }); Object.assign(s.wigs.find(x => x.id === id) || {}, w); for (const j of s.jobs) if (j.wigId === id) j.wig = { ...w }; });
+      };
+      if ($('#del', r)) $('#del', r).onclick = async () => { await closeSheets(1); go('#/client/' + old.clientId, { replace: true }); undoable('הפאה נמחקה', s => { s.wigs = s.wigs.filter(x => x.id !== id); }); };
     },
   });
 }
@@ -370,12 +427,13 @@ function photoSheet(jid, pid) {
 }
 
 /* ---------- taking in a wig ---------- */
-const blank = () => ({ clientId: '', wig: { color: 'chestnut', len: 'long', wave: 'straight', label: '' }, items: [], discount: 0, due: '', note: '', photos: [], pay: 'owe', part: '', method: METHODS[0] });
-function jobForm(id, clientId) {
+const blank = () => ({ clientId: '', wigId: '', wig: { color: 'chestnut', len: 'long', wave: 'straight', label: '' }, items: [], discount: 0, due: '', auto: true, note: '', photos: [], pay: 'owe', part: '', method: METHODS[0] });
+function jobForm(id, clientId, wigId) {
   const old = id && S.job(id); let f = old ? structuredClone(old) : draft || blank(); if (!old) draft = null;
   if (clientId) { if (f.clientId && f.clientId !== clientId) f = blank(); f.clientId = clientId; }
+  if (wigId) f.wigId = wigId; if (!old && !S.wig(f.wigId)) f.wigId = '';
   if (f.clientId && !S.client(f.clientId)) f.clientId = '';
-  let saved = false; const bag = [], sum = () => S.total(f), names = o => Object.entries(o).map(([k, v]) => [k, v[0]]);
+  let saved = false; const bag = [], sum = () => S.total(f);
   const payHtml = old ? '' : `<h3>תשלום</h3><div class="chips wrapd" id="pay">${opts([['owe', 'חוב'], ['part', 'שולם חלקית'], ['full', 'שולם']], f.pay)}</div><div class="stack" id="paybox"><label class="f" id="partl">סכום ששולם<input id="part" type="number" inputmode="decimal" min="0" value="${esc(f.part)}"></label><div class="chips wrapd" id="met">${opts(METHODS.map(m => [m, m]), f.method)}</div></div>`;
   sheet({
     title: old ? 'עריכת פאה' : 'קבלת פאה', full: true,
@@ -384,41 +442,56 @@ function jobForm(id, clientId) {
       if (!saved && !old && (f.clientId || f.items.length || f.photos.length || f.note)) { draft = f; toast('הטיוטה נשמרה', 'מחיקה', () => { draft = null; }); }
     },
     html: `<button class="item" id="cli"></button>
-    <div class="stage"><div class="wig-live"></div><div class="opts"><div class="swatches" id="col">${Object.entries(COLORS).map(([k, [n, h]]) => `<button class="sw" data-v="${k}" aria-pressed="${k === f.wig.color}" aria-label="${n}"><i style="background:${h}"></i></button>`).join('')}</div><div class="chips wrapd" id="len">${opts(names(LENS), f.wig.len)}</div></div><div class="chips wrapd" id="wav">${opts(names(WAVES), f.wig.wave)}</div></div>
-    <label class="f">שם הפאה<input id="lab" maxlength="80" autocomplete="off" value="${esc(f.wig.label)}"></label>
-    <h3>שירותים</h3><div class="svcs" id="svcs"></div><div class="stack" id="lines"></div>
-    <label class="f">הנחה<input id="disc" type="number" inputmode="decimal" min="0" value="${f.discount || ''}"></label>
-    <h3>תאריך מסירה</h3><div class="chips wrapd" id="due">${opts([[today(), 'היום'], [addDays(today(), 1), 'מחר'], [addDays(today(), 3), '3 ימים'], [addDays(today(), 7), 'שבוע']], f.due)}</div><input id="date" type="date" aria-label="תאריך מסירה" value="${f.due}">
-    ${payHtml}<h3>תמונות</h3><div class="photos" id="ph"></div><label class="f">הערות<textarea id="note" rows="3" maxlength="2000">${esc(f.note)}</textarea></label>
+    <div class="stack" id="wigbox"></div>
+    <h3>מה עושים</h3><div id="again"></div><div class="svcs" id="svcs"></div><div class="stack" id="lines"></div>
+    <h3>מתי תהיה מוכנה</h3><button class="item" id="when"></button>
+    ${payHtml}<h3>תמונות</h3><div class="photos" id="ph"></div>
+    <details class="how" ${f.discount || f.note ? 'open' : ''}><summary>הנחה והערות</summary><div class="stack"><label class="f">הנחה<input id="disc" type="number" inputmode="decimal" min="0" value="${f.discount || ''}"></label><label class="f">הערות<textarea id="note" rows="3" maxlength="2000">${esc(f.note)}</textarea></label></div></details>
     ${old ? '<button class="btn bad" id="del">מחיקת הפאה</button>' : ''}
     <div class="foot"><div class="sum"><small>סך הכל</small><span class="n" dir="ltr" id="sum" data-v="${sum()}"></span></div><button class="btn main" id="ok">שמירה</button></div>`,
     onOpen(r) {
-      const q = s => $(s, r), wig = liveWig(q('.wig-live'), f.wig), refresh = () => roll(q('#sum'), sum());
+      const q = s => $(s, r), refresh = () => { roll(q('#sum'), sum()); when(); };
+      /* the first day with enough room, until another day is picked by hand */
+      const when = () => {
+        if (f.auto) f.due = f.items.length ? Plan.firstFree(Plan.minutes(f), id) : '';
+        q('#when').innerHTML = `<span class="ava lilac">${icon('cal')}</span><span class="txt"><b>${f.due ? longDay(f.due) : f.items.length ? 'בחירת תאריך' : 'לפי השירותים'}</b>${f.items.length ? `<small>${Plan.timeText(Plan.minutes(f))} עבודה</small>` : ''}</span><span class="link">שינוי</span>`;
+      };
+      /* the customer's saved wigs; a new one opens the look editor */
+      const wigs = () => {
+        const mine = f.clientId ? S.wigsOf(f.clientId) : [], box = q('#wigbox');
+        box.innerHTML = `${mine.length ? `<h3>איזו פאה</h3><div class="rail" id="mine">${mine.map(w => `<button class="wcard" data-w="${esc(w.id)}" aria-pressed="${w.id === f.wigId}"><span class="pic">${wigSVG(w)}</span><b>${esc(wigName(w))}</b></button>`).join('')}<button class="wcard new" data-w="" aria-pressed="${!f.wigId}">${icon('plus')}<b>פאה חדשה</b></button></div>` : ''}${f.wigId ? '' : lookHtml(f.wig)}`;
+        if (!f.wigId) wireLook(box, f.wig);
+        if (mine.length) q('#mine').onclick = e => { const b = e.target.closest('[data-w]'); if (b && b.dataset.w !== f.wigId) { f.wigId = b.dataset.w; const x = $('#mine', r).scrollLeft; wigs(); $('#mine', r).scrollLeft = x; again(); } };
+      };
+      const again = () => {
+        const last = !old && f.wigId && S.visits(f.wigId)[0]; q('#again').innerHTML = last && !f.items.length ? `<button class="btn">${icon('check')}כמו בפעם הקודמת: ${esc(last.items.map(i => i.name).join(', '))}</button>` : '';
+        const b = $('#again button', r); if (!b) return;
+        /* same services, today's prices and times */
+        b.onclick = () => { f.items = last.items.map(i => { const s = S.state.services.find(x => x.id === i.sid); return { ...i, ...(s && { name: s.name, price: s.price, mins: s.mins }) }; }); svcs(); lines(); refresh(); again(); };
+      };
       const cli = () => { const c = S.client(f.clientId); q('#cli').innerHTML = c ? who(c) : `<span class="ava lilac">${icon('people')}</span><span class="txt"><b>בחירת לקוח</b></span>`; q('#cli').classList.remove('err'); };
       const svcs = () => { q('#svcs').innerHTML = S.state.services.map(s => `<button class="svc" data-v="${esc(s.id)}" aria-pressed="${f.items.some(i => i.sid === s.id)}"><b>${esc(s.name)}</b>${s.price ? money(s.price) : ''}<span class="tick">${icon('check')}</span></button>`).join('') + `<button class="svc add" id="adds">${icon('plus')}שירות אחר</button>`; };
       const lines = () => { q('#lines').innerHTML = f.items.map((i, k) => `<div class="line"><b>${esc(i.name)}</b><span class="qty"><button data-q="1" data-k="${k}" aria-label="עוד ${esc(i.name)}">+</button><span>${i.qty}</span><button data-q="-1" data-k="${k}" aria-label="פחות ${esc(i.name)}">−</button></span><input type="number" inputmode="decimal" min="0" data-k="${k}" aria-label="מחיר ${esc(i.name)}" placeholder="מחיר" value="${i.price || ''}"></div>`).join(''); };
       const photos = () => { q('#ph').innerHTML = photoAdd('') + f.photos.map(p => `<div class="ph"><img data-photo="${esc(p)}" alt=""><button class="round" data-rm="${esc(p)}" aria-label="הסרת תמונה">${icon('x')}</button></div>`).join(''); loadPhotos(q('#ph'), bag); };
       const pay = () => { if (old) return; q('#paybox').style.display = f.pay === 'owe' ? 'none' : ''; q('#partl').style.display = f.pay === 'part' ? '' : 'none'; };
-      cli(); svcs(); lines(); photos(); pay(); refresh();
-      q('#cli').onclick = () => clientPicker(id => { f.clientId = id; cli(); });
-      for (const [box, key] of [['#col', 'color'], ['#len', 'len'], ['#wav', 'wave']]) pick(q(box), v => { f.wig[key] = v; wig.set(f.wig); });
-      q('#lab').oninput = e => { f.wig.label = e.target.value.trim(); };
+      if (!old && f.clientId && !f.wigId) f.wigId = S.jobsOf(f.clientId).at(-1)?.wigId || '';
+      cli(); wigs(); again(); svcs(); lines(); photos(); pay(); refresh();
+      q('#cli').onclick = () => clientPicker(cid => { if (cid !== f.clientId) { f.clientId = cid; f.wigId = S.jobsOf(cid).at(-1)?.wigId || S.wigsOf(cid)[0]?.id || ''; } cli(); wigs(); again(); });
       q('#note').oninput = e => { f.note = e.target.value.trim(); };
       q('#disc').oninput = e => { f.discount = num(e.target.value); refresh(); };
       q('#svcs').onclick = e => {
         if (e.target.closest('#adds')) return freeItem(i => { f.items.push(i); svcs(); lines(); refresh(); });
         const b = e.target.closest('[data-v]'); if (!b) return;
         const s = S.state.services.find(x => x.id === b.dataset.v), k = f.items.findIndex(i => i.sid === s.id);
-        k >= 0 ? f.items.splice(k, 1) : f.items.push({ sid: s.id, name: s.name, price: s.price, qty: 1 });
-        b.setAttribute('aria-pressed', k < 0); navigator.vibrate?.(8); lines(); refresh();
+        k >= 0 ? f.items.splice(k, 1) : f.items.push({ sid: s.id, name: s.name, price: s.price, mins: s.mins, qty: 1 });
+        b.setAttribute('aria-pressed', k < 0); navigator.vibrate?.(8); lines(); refresh(); again();
       };
       q('#lines').onclick = e => {
         const b = e.target.closest('[data-q]'); if (!b) return; const i = f.items[b.dataset.k]; i.qty = Math.min(99, i.qty + +b.dataset.q);
         if (i.qty < 1) { f.items.splice(b.dataset.k, 1); svcs(); } lines(); refresh();
       };
       q('#lines').oninput = e => { f.items[e.target.dataset.k].price = num(e.target.value); refresh(); };
-      pick(q('#due'), v => { f.due = q('#date').value = v; });
-      q('#date').onchange = e => { f.due = e.target.value; $$('[data-v]', q('#due')).forEach(b => b.setAttribute('aria-pressed', b.dataset.v === f.due)); };
+      q('#when').onclick = () => datePicker(Plan.minutes(f), id, f.due, d => { f.auto = false; f.due = d; when(); });
       q('#ph').onchange = async e => { f.photos.push(...await savePhotos([...e.target.files])); photos(); };
       q('#ph').onclick = e => { const b = e.target.closest('[data-rm]'); if (b) { f.photos = f.photos.filter(p => p !== b.dataset.rm); photos(); } };
       if (!old) { pick(q('#pay'), v => { f.pay = v; pay(); }); pick(q('#met'), v => { f.method = v; }); q('#part').oninput = e => { f.part = e.target.value; }; }
@@ -426,11 +499,12 @@ function jobForm(id, clientId) {
         if (!f.clientId) return bad(q('#cli'));
         if (!f.items.length) { toast('לא נבחרו שירותים'); return bad(q('#svcs')); }
         const t = sum(), part = num(f.part); if (!old && f.pay === 'part' && (!part || part > t)) return bad(q('#part'));
-        const base = { clientId: f.clientId, wig: f.wig, items: f.items, discount: f.discount, due: f.due, note: f.note, photos: f.photos };
+        const known = S.wig(f.wigId), fresh = known ? null : { id: uid(), clientId: f.clientId, ...f.wig, created: today() };
+        const base = { clientId: f.clientId, wigId: known ? known.id : fresh.id, wig: lookOf(known || f.wig), items: f.items, discount: f.discount, due: f.due, note: f.note, photos: f.photos };
         saved = true; await closeSheets(1);
-        if (old) return S.commit(s => Object.assign(s.jobs.find(x => x.id === id) || {}, base));
+        if (old) return S.commit(s => { if (fresh) s.wigs.push(fresh); Object.assign(s.jobs.find(x => x.id === id) || {}, base); });
         const nid = uid(), amount = f.pay === 'full' ? t : f.pay === 'part' ? part : 0;
-        S.commit(s => s.jobs.push({ id: nid, ...base, status: 'received', statusAt: today(), created: today(), lastReminder: '', payments: amount ? [{ id: uid(), amount, method: f.method, date: today() }] : [] }));
+        S.commit(s => { if (fresh) s.wigs.push(fresh); s.jobs.push({ id: nid, ...base, status: 'received', statusAt: today(), created: today(), lastReminder: '', payments: amount ? [{ id: uid(), amount, method: f.method, date: today() }] : [] }); });
         go('#/job/' + nid); toast('הפאה נשמרה', 'הודעה בוואטסאפ', () => message(f.clientId, [nid], 'received'));
         if (f.pay === 'full' && t) curls();
       };
@@ -438,14 +512,30 @@ function jobForm(id, clientId) {
     },
   });
 }
+function datePicker(mins, except, cur, fn) {
+  let m = (cur || today()).slice(0, 7); if (m < today().slice(0, 7)) m = today().slice(0, 7);
+  sheet({
+    title: 'מתי תהיה מוכנה', html: '<div id="g"></div><button class="btn" id="near">היום הפנוי הקרוב</button>',
+    onOpen(r) {
+      const map = Plan.booked(except), show = () => { $('#g', r).innerHTML = monthGrid(m, cur, map, 'pk', true); }, done = async d => { await closeSheets(1); fn(d); };
+      show();
+      $('#g', r).onclick = async e => {
+        const b = e.target.closest('[data-v]'); if (!b || b.disabled) return;
+        if (b.dataset.act === 'pkm') { m = addMonths(m, +b.dataset.v); return show(); }
+        const s = dayState(b.dataset.v, map); await done(b.dataset.v); if (!s.c || s.m + mins > s.c) toast(s.c ? 'אין מספיק זמן ביום הזה' : 'זה לא יום עבודה');
+      };
+      $('#near', r).onclick = () => { const d = Plan.firstFree(mins, except); d ? done(d) : toast('אין יום פנוי'); };
+    },
+  });
+}
 function freeItem(fn) {
   sheet({
-    title: 'שירות אחר', html: '<label class="f">שם<input id="n" maxlength="80" autocomplete="off"></label><label class="f">מחיר<input id="p" type="number" inputmode="decimal" min="0"></label><label class="kv tickrow"><span>שמירה במחירון</span><input id="s" type="checkbox" checked></label><button class="btn main" id="ok">הוספה</button>',
+    title: 'שירות אחר', html: `<label class="f">שם<input id="n" maxlength="80" autocomplete="off"></label><label class="f">מחיר<input id="p" type="number" inputmode="decimal" min="0"></label><label class="f">זמן עבודה${timeSelect('id="t"', 60)}</label><label class="kv tickrow"><span>שמירה במחירון</span><input id="s" type="checkbox" checked></label><button class="btn main" id="ok">הוספה</button>`,
     onOpen(r) {
       $('#ok', r).onclick = async () => {
-        const name = $('#n', r).value.trim(), price = num($('#p', r).value); if (!name) return bad($('#n', r));
-        const svc = $('#s', r).checked ? newSvc(name, price) : null, sid = svc?.id || ''; await closeSheets(1);
-        if (svc) S.commit(s => s.services.push(svc)); fn({ sid, name, price, qty: 1 });
+        const mins = +$('#t', r).value, name = $('#n', r).value.trim(), price = num($('#p', r).value); if (!name) return bad($('#n', r));
+        const svc = $('#s', r).checked ? newSvc(name, price, mins) : null, sid = svc?.id || ''; await closeSheets(1);
+        if (svc) S.commit(s => s.services.push(svc)); fn({ sid, name, price, mins, qty: 1 });
       };
     },
   });
@@ -484,31 +574,73 @@ function moveForm(type, id) {
 function serviceForm(id) {
   const o = id ? S.state.services.find(s => s.id === id) : { name: '', price: '' };
   sheet({
-    title: id ? 'עריכת שירות' : 'שירות חדש', html: `<label class="f">שם<input id="n" maxlength="80" autocomplete="off" value="${esc(o.name)}"></label><label class="f">מחיר<input id="p" type="number" inputmode="decimal" min="0" value="${o.price || ''}"></label><button class="btn main" id="ok">שמירה</button>${id ? '<button class="btn bad" id="del">מחיקה</button>' : ''}`,
+    title: id ? 'עריכת שירות' : 'שירות חדש', html: `<label class="f">שם<input id="n" maxlength="80" autocomplete="off" value="${esc(o.name)}"></label><label class="f">מחיר<input id="p" type="number" inputmode="decimal" min="0" value="${o.price || ''}"></label><label class="f">זמן עבודה${timeSelect('id="t"', o.mins ?? 60)}</label><button class="btn main" id="ok">שמירה</button>${id ? '<button class="btn bad" id="del">מחיקה</button>' : ''}`,
     onOpen(r) {
       $('#ok', r).onclick = async () => {
-        const v = { name: $('#n', r).value.trim(), price: num($('#p', r).value) }; if (!v.name) return bad($('#n', r));
-        await closeSheets(1); S.commit(s => id ? Object.assign(s.services.find(x => x.id === id) || {}, v) : s.services.push(newSvc(v.name, v.price)));
+        const v = { name: $('#n', r).value.trim(), price: num($('#p', r).value), mins: +$('#t', r).value }; if (!v.name) return bad($('#n', r));
+        await closeSheets(1); S.commit(s => id ? Object.assign(s.services.find(x => x.id === id) || {}, v) : s.services.push(newSvc(v.name, v.price, v.mins)));
       };
       if (id) $('#del', r).onclick = async () => { await closeSheets(1); undoable('השירות נמחק', s => { s.services = s.services.filter(x => x.id !== id); }); };
     },
   });
 }
-/* first run: name, then the price list */
+/* working days and hours: used in the first run and in settings */
+const hoursEditor = () => { const s = S.state.settings; return `<div class="wd">${[...'אבגדהוש'].map((x, i) => `<button data-wd="${i}" aria-pressed="${s.week[i]}">${x}׳</button>`).join('')}</div><div class="stepper"><button data-hr=".5" aria-label="עוד">+</button><b>${Plan.timeText(s.hours * 60)}<small>ביום</small></b><button data-hr="-.5" aria-label="פחות">−</button></div>`; };
+function wireHours(box) {
+  const show = () => { box.innerHTML = hoursEditor(); }; show();
+  box.onclick = e => {
+    const b = e.target.closest('[data-wd],[data-hr]'); if (!b) return;
+    S.commit(s => { const x = s.settings; if (b.dataset.wd) x.week[b.dataset.wd] = !x.week[b.dataset.wd]; else x.hours = Math.min(16, Math.max(.5, x.hours + +b.dataset.hr)); }, true); show();
+  };
+}
+function hoursForm() {
+  sheet({ title: 'ימי עבודה', html: '<div class="stack" id="h"></div><button class="btn main" id="ok">שמירה</button>', onClose: () => setTimeout(draw), onOpen(r) { wireHours($('#h', r)); $('#ok', r).onclick = () => closeSheets(1); } });
+}
+/* the phone's own calendar rings every working day; a closed web app cannot */
+function alarmForm() {
+  sheet({ title: 'תזכורת יומית', html: '<label class="f">שעה<input id="h" type="time" value="10:00" class="bigin"></label><button class="btn main" id="ok">הוספה ליומן Google</button>', onOpen(r) { $('#ok', r).onclick = async () => { const h = $('#h', r).value || '10:00'; alarm(h); await closeSheets(1); }; } });
+}
+function alarm(h) {
+  const s = S.state.settings, on = s.week.map((x, i) => x && ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'][i]).filter(Boolean); if (!on.length) return toast('אין ימי עבודה');
+  let d = addDays(today(), 1); while (!s.week[parse(d).getDay()]) d = addDays(d, 1);
+  const at = d.replace(/-/g, '') + 'T' + h.replace(':', '') + '00', q = new URLSearchParams({ action: 'TEMPLATE', text: 'תלתל: הפאות והתזכורות של היום', dates: `${at}/${at}`, ctz: 'Asia/Jerusalem', recur: 'RRULE:FREQ=WEEKLY;BYDAY=' + on.join(','), details: location.origin + location.pathname });
+  window.open('https://calendar.google.com/calendar/render?' + q, '_blank', 'noopener');
+}
+/* first run: one question on each screen */
 function welcome() {
-  let t = 0;
-  const done = biz => S.commit(s => { s.settings.welcomed = true; if (biz) s.settings.biz = biz; });
+  let k = 0, t = 0; const EVERY = [[1, 'כל יום'], [3, 'כל 3 ימים'], [7, 'כל שבוע'], [14, 'כל שבועיים']], halo = '<div class="halo"><div class="wig-live"></div></div>';
+  const STEPS = [
+    {
+      html: () => `<div class="hello">${halo}<h2>איך קוראים לסלון?</h2><input id="b" maxlength="80" autocomplete="organization" aria-label="שם הסלון" value="${esc(S.state.settings.biz)}"></div>`,
+      on(r) {
+        const w = liveWig($('.wig-live', r), { color: 'honey', len: 'long', wave: 'wavy' }), looks = [['chestnut', 'bob', 'straight'], ['black', 'long', 'curly'], ['blonde', 'mid', 'wavy'], ['red', 'long', 'straight'], ['honey', 'long', 'wavy']]; let n = 0;
+        t = setInterval(() => { const [color, len, wave] = looks[n++ % looks.length]; w.set({ color, len, wave }); }, 2200);
+      },
+      off(r) { const b = $('#b', r).value.trim(); S.commit(s => { s.settings.biz = b; }, true); },
+    },
+    { html: () => `<h2>מה עושים בסלון?</h2>${svcEditor()}`, live: true },
+    { html: () => '<h2>מתי עובדים?</h2><div class="stack" id="h"></div>', on: r => wireHours($('#h', r)) },
+    { html: () => `<h2>לקוחות</h2><div class="stack">${hasContacts ? `<button class="btn" data-act="import">${icon('book')}הוספה מאנשי הקשר</button>` : ''}<button class="btn soft" data-act="newclient">${icon('plus')}הוספה ידנית</button></div><div class="list">${S.state.clients.slice(-30).reverse().map(c => `<div class="item">${who(c)}</div>`).join('')}</div>`, live: true },
+    { html: () => `<h2>תזכורת למי שלא שילם</h2><div class="stack" id="ev">${EVERY.map(([v, x]) => `<button class="svc" data-v="${v}" aria-pressed="${v === S.state.settings.remindDays}"><b>${x}</b><span class="tick">${icon('check')}</span></button>`).join('')}</div><button class="btn" data-act="alarm">${icon('cal')}תזכורת יומית ביומן</button>`, on(r) { pick($('#ev', r), v => S.commit(s => { s.settings.remindDays = +v; }, true)); } },
+    { html: () => `<div class="hello">${halo}<h2>הכל מוכן</h2></div>`, on(r) { liveWig($('.wig-live', r), { color: 'chestnut', len: 'long', wave: 'curly' }); curls(); } },
+  ], end = STEPS.length - 1;
   sheet({
-    title: '', full: true, html: `<div class="hello"><div class="halo"><div class="wig-live"></div></div><h2>תלתל</h2></div><label class="f">שם העסק<input id="b" maxlength="80" autocomplete="organization"></label><button class="btn main" id="ok">המשך למחירון</button><button class="btn bad" style="color:var(--plum)" id="rs">יש לי גיבוי</button>`,
-    onClose() { clearInterval(t); if (!S.state.settings.welcomed) done(); },
-    onOpen(r) {
-      const w = liveWig($('.wig-live', r), { color: 'honey', len: 'long', wave: 'wavy' }), looks = [['chestnut', 'bob', 'straight'], ['black', 'long', 'curly'], ['blonde', 'mid', 'wavy'], ['red', 'long', 'straight'], ['honey', 'long', 'wavy']]; let k = 0;
-      t = setInterval(() => { const [color, len, wave] = looks[k++ % looks.length]; w.set({ color, len, wave }); }, 2200);
-      $('#ok', r).onclick = async () => { const b = $('#b', r).value.trim(); done(b); await closeSheets(1); ui.setup = true; go('#/prices'); };
-      $('#rs', r).onclick = async () => { done(); await closeSheets(1); go('#/settings'); };
+    title: 'הגדרה', full: true, html: `<div class="dots">${STEPS.map(() => '<i></i>').join('')}</div><div class="step"></div><div class="foot"><button class="btn" id="bk"></button><button class="btn main" id="nx"></button></div>`,
+    onClose() { clearInterval(t); ui.refresh = null; if (!S.state.settings.welcomed) S.commit(s => { s.settings.welcomed = true; }, true); setTimeout(draw); },
+    onOpen(r, s) {
+      s.wrap.classList.add('first');
+      const box = $('.step', r), paint = () => { box.innerHTML = STEPS[k].html(); STEPS[k].on?.(r); };
+      const show = () => {
+        clearInterval(t); box.classList.remove('slide'); void box.offsetWidth; box.classList.add('slide'); paint(); r.scrollTop = 0; $$('.dots i', r).forEach((d, i) => d.classList.toggle('on', i <= k));
+        $('#nx', r).textContent = k === end ? 'קבלת פאה' : 'המשך'; $('#bk', r).textContent = k === end ? 'למסך הבית' : k ? 'חזרה' : 'יש לי גיבוי';
+      };
+      ui.refresh = () => { if (STEPS[k].live) paint(); };
+      const leave = async () => { await closeSheets(1); go('#/', { replace: true }); };
+      $('#nx', r).onclick = async () => { STEPS[k].off?.(r); if (k < end) { k++; return show(); } await leave(); jobForm(); };
+      $('#bk', r).onclick = async () => { if (k === end) return leave(); if (k) { k--; return show(); } await leave(); go('#/settings'); };
+      show();
     },
   });
-
 }
 
 /* ---------- files out ---------- */
@@ -578,9 +710,13 @@ function sheetForm() {
 function sheetStatus() {
   const i = Sync.info();
   sheet({
-    title: 'גיבוי ל-Google Sheets', html: `<div>${kv('מצב', `<b id="sy">${syncText()}</b>`)}${kv('קוד', `<b dir="ltr">${esc(i.code)}</b>`)}</div><button class="btn main" id="now">${icon('cloud')}גיבוי עכשיו</button><button class="btn" id="rs">שחזור מהגיליון</button><button class="btn bad" id="off">ניתוק</button>`,
+    title: 'גיבוי ל-Google Sheets', html: `<div>${kv('מצב', `<b id="sy">${syncText()}</b>`)}${kv('קוד', `<b dir="ltr">${esc(i.code)}</b>`)}</div><button class="btn main" id="now">${icon('cloud')}גיבוי עכשיו</button><button class="btn" id="ln">${icon('share')}קישור לחיבור טלפון</button><button class="btn" id="rs">שחזור מהגיליון</button><button class="btn bad" id="off">ניתוק</button>`,
     onOpen(r) {
       $('#now', r).onclick = () => { if (!navigator.onLine) return toast('אין אינטרנט'); Sync.changed(); Sync.run(); };
+      $('#ln', r).onclick = async () => {
+        const url = Sync.link();
+        try { if (navigator.share) await navigator.share({ url }); else { await navigator.clipboard.writeText(url); toast('הקישור הועתק'); } } catch (e) { if (e.name !== 'AbortError') toast('השיתוף נכשל'); }
+      };
       $('#rs', r).onclick = async () => { try { const v = await Sync.list(); await closeSheets(1); v.length ? versionList(v) : toast('אין גיבויים'); } catch (e) { toast(SYNC_ERR[e.message] || SYNC_ERR.script); } };
       $('#off', r).onclick = async () => { Sync.disconnect(); await closeSheets(1); draw(); toast('הגיליון נותק'); };
     },
@@ -605,20 +741,20 @@ function csv() {
 /* a picture of the job, made to be shared */
 async function summary(id) {
   const j = S.job(id), c = S.client(j.clientId), b = S.balance(j), W = 1080, H = 930 + (j.items.length + (j.discount ? 1 : 0)) * 78 + (b > 0 ? 80 : 0);
-  await Promise.all(['600 40px Frank', '600 40px Assistant'].map(f => document.fonts.load(f, 'אa₪')));
+  await Promise.all(['600 40px Rubik', '400 40px Rubik'].map(f => document.fonts.load(f, 'אa₪')));
   const cv = Object.assign(document.createElement('canvas'), { width: W, height: H }), x = cv.getContext('2d'), soft = '#75657d';
   const box = (y, h, col) => { x.fillStyle = col; x.beginPath(); x.roundRect(50, y, W - 100, h, 60); x.fill(); };
-  const T = (s, px, py, size, { f = 'Frank', c: col = '#3c2a44', a = 'right', ltr = false, max = 600 } = {}) => {
-    x.font = `600 ${size}px ${f}`; x.fillStyle = col; x.textAlign = a; x.direction = ltr ? 'ltr' : 'rtl'; s = String(s);
+  const T = (s, px, py, size, { f = 'Rubik', c: col = '#3c2a44', w = 600, a = 'right', ltr = false, max = 600 } = {}) => {
+    x.font = `${w} ${size}px ${f}`; x.fillStyle = col; x.textAlign = a; x.direction = ltr ? 'ltr' : 'rtl'; s = String(s);
     if (x.measureText(s).width > max) { while (s && x.measureText(s + '…').width > max) s = s.slice(0, -1); s += '…'; }
     x.fillText(s, px, py);
   };
   x.fillStyle = '#f8f4f6'; x.fillRect(0, 0, W, H); const silk = x.createLinearGradient(1030, 50, 50, 530); silk.addColorStop(0, '#eadff3'); silk.addColorStop(.52, '#f6dde4'); silk.addColorStop(1, '#fbe8da'); box(50, 480, silk);
   const im = new Image(); im.src = 'data:image/svg+xml,' + encodeURIComponent(wigSVG(j.wig).replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" width="315" height="430" ')); await im.decode(); x.drawImage(im, 95, 76, 315, 430);
   T(S.state.settings.biz || 'סיכום', 970, 170, 64, { max: 540 }); T(c.name, 970, 270, 48, { max: 540 });
-  T(wigName(j.wig), 970, 345, 38, { max: 540, f: 'Assistant', c: soft }); T(fullDate(j.created), 970, 410, 38, { f: 'Assistant', c: soft });
+  T(wigName(j.wig), 970, 345, 38, { max: 540, w: 400, c: soft }); T(fullDate(j.created), 970, 410, 38, { w: 400, c: soft });
   box(560, H - 610, '#ffffff'); let y = 650;
-  const row = (a, n, big, col) => { T(a, 970, y, big ? 54 : 42, { f: big ? 'Frank' : 'Assistant', c: col }); T((n < 0 ? '-' : '') + '₪' + fmt(Math.abs(n)), 110, y, big ? 60 : 44, { a: 'left', ltr: true, c: col }); y += big ? 92 : 78; };
+  const row = (a, n, big, col) => { T(a, 970, y, big ? 54 : 42, { w: big ? 600 : 400, c: col }); T((n < 0 ? '-' : '') + '₪' + fmt(Math.abs(n)), 110, y, big ? 60 : 44, { a: 'left', ltr: true, c: col }); y += big ? 92 : 78; };
   j.items.forEach(i => row(i.name + (i.qty > 1 ? ' ×' + i.qty : ''), i.price * i.qty)); if (j.discount) row('הנחה', -j.discount);
   x.fillStyle = '#e9e0ec'; x.fillRect(110, y - 36, W - 220, 3); y += 42; row('סך הכל', S.total(j), true); row('שולם', S.paid(j)); if (b > 0) row('יתרה לתשלום', b, true, '#a03259');
   return new Promise(ok => cv.toBlob(ok, 'image/png'));
@@ -641,8 +777,13 @@ function templates() {
 
 /* ---------- taps ---------- */
 const ACTS = {
-  day: d => { ui.day = d.v; draw(); }, setupdone: () => { ui.setup = false; go('#/', { replace: true }); },
-  suggest: d => { const x = newSvc(d.v); S.commit(s => s.services.push(x)); $(`[data-price="${x.id}"]`)?.focus(); },
+  day: d => { ui.day = d.v; draw(); }, 
+  cal: d => { ui.day = d.v; draw(); }, calm: d => { ui.calM = addMonths(ui.calM, +d.v); draw(); }, hours: hoursForm, alarm: alarmForm, welcome,
+  addwig: d => wigForm(null, d.id), editwig: d => wigForm(d.id), newwig: d => jobForm(null, S.wig(d.id).clientId, d.id),
+  dayoff: d => undoable(Plan.capacity(d.v) ? 'יום חופש' : 'היום פתוח', s => { s.settings.days[d.v] = Plan.capacity(d.v) ? 'off' : 'on'; }),
+  movejobs: d => undoable('הפאות הועברו', s => { for (const j of s.jobs) if (j.due === d.v && Plan.open(j)) j.due = Plan.firstFree(Plan.minutes(j), j.id) || j.due; }),
+  when: d => { const j = S.job(d.id); datePicker(Plan.minutes(j), j.id, j.due, v => undoable('התאריך עודכן', s => { s.jobs.find(x => x.id === d.id).due = v; })); },
+  suggest: d => { const x = newSvc(d.v); S.commit(s => s.services.push(x)); ($(`.wrap:not(.bye) [data-price="${x.id}"]`) || $(`[data-price="${x.id}"]`))?.focus(); },
   back, new: () => jobForm(), newfor: d => jobForm(null, d.id), editjob: d => jobForm(d.id), newclient: () => clientForm(), editclient: d => clientForm(d.id), import: importContacts, vcf: importVcf,
   search: () => { ui.cliQ = ''; go('#/clients'); $('#q')?.focus(); }, tile: d => { ui.jobs = d.v; ui.jobQ = ''; go('#/jobs'); }, prices: () => go('#/prices'),
   jobfilter: d => { ui.jobs = d.v; $$('[data-act=jobfilter]').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === d.v)); results(jobResults()); },
@@ -667,22 +808,41 @@ const results = html => { const r = $('#res'); r.innerHTML = html; mount(r); };
 document.addEventListener('click', e => {
   const a = e.target.closest('a[href^="#/"]');
   if (a) {
-    e.preventDefault(); ui.setup = false; const h = a.getAttribute('href'), pic = $('.pic', a);
+    e.preventDefault(); const h = a.getAttribute('href'), pic = $('.pic', a);
     /* the tapped wig grows into its page */
-    if (pic && h.startsWith('#/job/') && document.startViewTransition && !still()) { pic.style.viewTransitionName = 'wig'; document.startViewTransition(() => go(h)); return; }
-    return go(a.getAttribute('href'), { replace: !!a.dataset.tab && ['jobs', 'clients', 'money'].includes(where()[0]) });
+    if (pic && /^#\/(job|wig)\//.test(h) && document.startViewTransition && !still()) { pic.style.viewTransitionName = 'wig'; document.startViewTransition(() => go(h)); return; }
+    return go(a.getAttribute('href'), { replace: !!a.dataset.tab && ['calendar', 'clients', 'money'].includes(where()[0]) });
   }
   const b = e.target.closest('[data-act]'); if (b && !b.disabled && Object.hasOwn(ACTS, b.dataset.act)) ACTS[b.dataset.act](b.dataset);
 });
 view.addEventListener('input', e => { if (e.target.id !== 'q') return; const jobs = where()[0] === 'jobs'; ui[jobs ? 'jobQ' : 'cliQ'] = e.target.value; results(jobs ? jobResults() : clientResults()); });
 view.addEventListener('change', async e => {
-  const t = e.target, k = t.dataset.set, p = t.dataset.price;
-  if (p) S.commit(s => { const x = s.services.find(y => y.id === p); if (x) x.price = num(t.value); }, true);
+  const t = e.target, k = t.dataset.set;
   if (k) S.commit(s => { s.settings[k] = k === 'remindDays' ? Math.max(1, Math.round(num(t.value)) || 3) : t.value.trim(); });
   if (t.matches('[data-photos]')) { const id = t.dataset.job, ids = await savePhotos([...t.files]); if (ids.length) S.commit(s => s.jobs.find(x => x.id === id)?.photos.push(...ids)); }
 });
 
+document.addEventListener('change', e => {
+  const { price, mins } = e.target.dataset; if (!price && !mins) return;
+  S.commit(s => { const x = s.services.find(y => y.id === (price || mins)); if (!x) return; if (price) x.price = num(e.target.value); else x.mins = +e.target.value; }, true);
+});
+
 /* ---------- start ---------- */
+/* a private link from another device: one tap connects this phone's backup */
+function connectForm(l) {
+  sheet({
+    title: 'חיבור הגיבוי', html: `<button class="btn main" id="ok">${icon('cloud')}חיבור</button>`,
+    onOpen(r) {
+      $('#ok', r).onclick = async () => {
+        const b = $('#ok', r); b.disabled = true;
+        try {
+          const v = await Sync.connect(l.u, l.c), empty = !S.state.clients.length && !S.state.jobs.length; await closeSheets(1); draw(); toast('הגיבוי מחובר');
+          if (empty && v.length) versionList(v); else { Sync.run(); if (empty) welcome(); }
+        } catch (e) { b.disabled = false; toast(SYNC_ERR[e.message] || SYNC_ERR.script); }
+      };
+    },
+  });
+}
 /* a contact card shared from the phone; sw.js leaves it in this cache */
 async function takeShared() {
   const c = await caches.open('share-taltal'), hit = await c.match('shared'); if (!hit) return;
@@ -693,19 +853,19 @@ addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = 
 S.onStore({
   dirty: Sync.changed,
   /* an undo brings back the whole earlier state, so it goes away once anything else changes */
-  change: () => { $('.toast.undo')?.remove(); const y = scrollY; draw(); scrollTo(0, y); },
+  change: () => { $('.toast.undo')?.remove(); const y = scrollY; draw(); scrollTo(0, y); ui.refresh?.(); },
   error: () => toast('השמירה נכשלה', '', null, 0),
 });
 let day = today(); document.addEventListener('visibilitychange', () => { if (!document.hidden && day !== today()) { day = today(); draw(); } });
 (async () => {
-  const start = where()[0]; if (['new', 'expense', 'share'].includes(start)) history.replaceState(null, '', '#/');
+  const [start, arg] = where(); if (['new', 'expense', 'share', 'connect'].includes(start)) history.replaceState(null, '', '#/');
   let ok = true; try { await S.init(); } catch (e) { console.error(e); ok = false; }
   initNav(route); route(false); if (!ok) toast('אין גישה לאחסון, הנתונים לא יישמרו', '', null, 0);
   const first = !S.state.settings.welcomed && !S.state.clients.length && !S.state.jobs.length && start === 'home'; if (first) welcome();
-  if (start === 'new') jobForm(); if (start === 'expense') moveForm('out'); if (start === 'share') takeShared().catch(e => { console.error(e); toast('לא נמצא איש קשר'); });
+  if (start === 'new') jobForm(); if (start === 'expense') moveForm('out'); const l = start === 'connect' && DEMO === null && Sync.readLink(arg || ''); if (l) connectForm(l); if (start === 'share') takeShared().catch(e => { console.error(e); toast('לא נמצא איש קשר'); });
   navigator.storage?.persist?.().catch(() => {});
   if (ok) Sync.start(photos => { const e = $('#sy'); if (e) e.textContent = syncText(); const row = $('[data-act=sheet] small'); if (row) row.textContent = syncText(); if (photos) draw(); });
-  if (!('serviceWorker' in navigator)) return;
+  if (!('serviceWorker' in navigator) || DEMO !== null) return;
   let asked = false; const offer = w => toast('גרסה חדשה', 'עדכון', () => { asked = true; w.postMessage('update'); }, 0);
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (asked) location.reload(); });
   try {

@@ -1,6 +1,6 @@
-import { uid, num, today } from './util.js';
+import { uid, num, today, DEMO } from './util.js';
 
-const DB = 'taltal-crm';
+const DB = DEMO === null ? 'taltal-crm' : 'taltal-demo';
 export const TEMPLATES = {
   received: 'היי {שם}, הפאה אצלנו ובידיים טובות.\nמה עושים לה:\n{שירותים}\nסך הכל יוצא {סכום}\nתהיה מוכנה ב-{תאריך}\n{עסק}',
   ready: 'היי {שם}, הפאה מוכנה ומחכה לך.\nנשאר לתשלום {יתרה}\nאפשר לשלם כאן: {קישור}\nנתראה\n{עסק}',
@@ -21,28 +21,31 @@ const OLD_SEED = [
   ['תיקון רשת', 100, 'תיקונים'], ['החלפת לייס', 350, 'תיקונים'], ['הוספת שיער', 300, 'תיקונים'],
 ];
 const fresh = () => ({
-  v: 1, clients: [], jobs: [], moves: [],
+  v: 1, clients: [], wigs: [], jobs: [], moves: [],
   services: [],
-  settings: { biz: '', payLink: '', remindDays: 3, templates: { ...TEMPLATES }, lastBackup: '', since: today(), welcomed: false },
+  settings: { biz: '', payLink: '', remindDays: 3, hours: 3, week: [true, true, true, true, true, false, false], days: {}, templates: { ...TEMPLATES }, lastBackup: '', since: today(), welcomed: false },
 });
 
 const str = (v, n = 500) => typeof v === 'string' ? v.slice(0, n) : typeof v === 'number' ? String(v) : '';
 const arr = v => Array.isArray(v) ? v.filter(x => x && typeof x === 'object') : [];
 const date = v => /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : '';
 const one = (v, list) => list.includes(v) ? v : list[0];
+const mins = v => v === undefined ? 60 : Math.min(6000, Math.round(num(v)));
+const look = w => ({ color: str(w?.color) || 'brown', len: str(w?.len) || 'long', wave: str(w?.wave) || 'straight', label: str(w?.label, 80) });
 /* every load and every restored backup goes through here */
 export function clean(s) {
   const f = fresh(), set = s.settings || {}, tp = set.templates || {};
   const clients = arr(s.clients).map(c => ({ id: str(c.id) || uid(), name: str(c.name, 120), phone: str(c.phone, 40), note: str(c.note, 2000), created: date(c.created) || today() }));
   const ids = new Set(clients.map(c => c.id));
   const sample = !arr(s.jobs).length && arr(s.services).length === OLD_SEED.length && OLD_SEED.every(([n, p], i) => s.services[i].name === n && s.services[i].price === p);
-  return {
-    v: 1, clients,
-    services: sample ? [] : arr(s.services).map(x => ({ id: str(x.id) || uid(), name: str(x.name, 80), price: num(x.price), cat: str(x.cat, 40) || 'אחר' })),
+  const wigs = arr(s.wigs).filter(w => ids.has(w.clientId)).map(w => ({ id: str(w.id) || uid(), clientId: w.clientId, ...look(w), created: date(w.created) || today() }));
+  const out = {
+    v: 1, clients, wigs,
+    services: sample ? [] : arr(s.services).map(x => ({ id: str(x.id) || uid(), name: str(x.name, 80), price: num(x.price), mins: mins(x.mins), cat: str(x.cat, 40) })),
     jobs: arr(s.jobs).filter(j => ids.has(j.clientId)).map(j => ({
       id: str(j.id) || uid(), clientId: j.clientId,
-      wig: { color: str(j.wig?.color) || 'brown', len: str(j.wig?.len) || 'long', wave: str(j.wig?.wave) || 'straight', label: str(j.wig?.label, 80) },
-      items: arr(j.items).map(i => ({ sid: str(i.sid), name: str(i.name, 80), price: num(i.price), qty: Math.min(99, Math.max(1, Math.round(num(i.qty)) || 1)) })),
+      wigId: str(j.wigId), wig: look(j.wig),
+      items: arr(j.items).map(i => ({ sid: str(i.sid), name: str(i.name, 80), price: num(i.price), mins: mins(i.mins), qty: Math.min(99, Math.max(1, Math.round(num(i.qty)) || 1)) })),
       discount: num(j.discount), status: one(j.status, ['received', 'work', 'ready', 'delivered']), statusAt: date(j.statusAt) || date(j.created) || today(),
       created: date(j.created) || today(), due: date(j.due), note: str(j.note, 2000),
       payments: arr(j.payments).map(p => ({ id: str(p.id) || uid(), amount: num(p.amount), method: str(p.method, 40), date: date(p.date) || today() })).filter(p => p.amount),
@@ -51,10 +54,20 @@ export function clean(s) {
     moves: arr(s.moves).map(m => ({ id: str(m.id) || uid(), type: one(m.type, ['out', 'in']), amount: num(m.amount), cat: str(m.cat, 40), note: str(m.note, 300), date: date(m.date) || today() })),
     settings: {
       biz: str(set.biz, 80), payLink: str(set.payLink, 300), remindDays: Math.max(1, Math.round(num(set.remindDays)) || 3),
+      hours: Math.min(16, Math.max(.5, num(set.hours) || 3)), week: Array.from({ length: 7 }, (_, i) => Array.isArray(set.week) ? set.week[i] === true : f.settings.week[i]),
+      days: Object.fromEntries(Object.entries(set.days || {}).filter(([k, v]) => date(k) && (v === 'on' || v === 'off'))),
       templates: Object.fromEntries(Object.keys(TEMPLATES).map(k => [k, tp[k] === OLD_TEMPLATES[k] ? TEMPLATES[k] : str(tp[k], 2000) || TEMPLATES[k]])),
       lastBackup: date(set.lastBackup), since: date(set.since) || f.settings.since, welcomed: set.welcomed === true,
     },
   };
+  /* wigs taken in before customers had saved wigs: same look and name means same wig */
+  const same = (a, b) => ['color', 'len', 'wave', 'label'].every(k => a[k] === b[k]);
+  for (const j of out.jobs) {
+    let w = wigs.find(x => x.id === j.wigId && x.clientId === j.clientId) || wigs.find(x => x.clientId === j.clientId && same(x, j.wig));
+    if (!w) wigs.push(w = { id: 'w' + j.id, clientId: j.clientId, ...j.wig, created: j.created });
+    j.wigId = w.id;
+  }
+  return out;
 }
 
 let db; export let state = fresh();
@@ -77,7 +90,8 @@ export async function init() {
   r.onupgradeneeded = () => { r.result.createObjectStore('kv'); r.result.createObjectStore('photos'); };
   db = await req(r);
   db.onversionchange = () => db.close();
-  if (!await reload()) await save();
+  if (DEMO) state = fresh(); else if (!await reload()) await save();
+  if (DEMO !== null) { if (DEMO !== 'empty' && !state.clients.length) (await import('./demo.js')).fill(state); await save(); }
   sweep().catch(() => {});
 }
 async function save() { await tx('kv', 'readwrite', o => o.put(state, 'state')); chan?.postMessage(1); }
@@ -110,6 +124,9 @@ export const balance = j => r2(total(j) - paid(j));
 export const debt = j => Math.max(0, balance(j));
 export const client = id => state.clients.find(c => c.id === id);
 export const job = id => state.jobs.find(j => j.id === id);
+export const wig = id => state.wigs.find(w => w.id === id);
+export const wigsOf = id => state.wigs.filter(w => w.clientId === id);
+export const visits = id => state.jobs.filter(j => j.wigId === id).sort((a, b) => a.created < b.created ? 1 : -1);
 export const jobsOf = id => state.jobs.filter(j => j.clientId === id);
 export const clientDebt = id => r2(jobsOf(id).reduce((a, j) => a + debt(j), 0));
 export const cashflow = () => [

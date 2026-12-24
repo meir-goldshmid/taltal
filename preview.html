@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>תלתל, תצוגה</title><link rel="icon" href="icons/icon.svg">
+<style>
+@font-face{font-family:Rubik;src:url(fonts/rubik-hebrew.woff2) format("woff2");font-weight:300 700}
+body{margin:0;min-height:100vh;display:grid;place-items:center;align-content:center;gap:18px;background:radial-gradient(70% 70% at 80% 10%,#f7dfe6,transparent),radial-gradient(70% 70% at 10% 20%,#e6daf2,transparent),#f8f4f6;font:500 16px Rubik,Arial,sans-serif;color:#2f2135}
+.phone{padding:9px;border-radius:44px;background:#2a2230;box-shadow:0 40px 80px -30px #2f213599}
+iframe{display:block;width:360px;height:min(780px,calc(100vh - 110px));border:0;border-radius:36px;background:#f8f4f6}
+nav{display:flex;gap:10px}button{font:inherit;border:0;border-radius:14px;min-height:46px;padding:0 20px;background:#5f3a6b;color:#fff;cursor:pointer}button+button{background:#fff;color:#5f3a6b}
+</style>
+</head>
+<body>
+<div class="phone"><iframe id="f" src="./?demo" title="תלתל"></iframe></div>
+<nav><button id="a">סלון לדוגמה</button><button id="b">התחלה חדשה</button></nav>
+<script>
+const f = document.getElementById('f'); let n = 0;
+document.getElementById('a').onclick = () => { f.src = './?demo=reset&n=' + ++n; };
+document.getElementById('b').onclick = () => { f.src = './?demo=empty&n=' + ++n; };
+</script>
+</body>
+</html>

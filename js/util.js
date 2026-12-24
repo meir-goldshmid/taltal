@@ -42,7 +42,7 @@ export const showPhone = p => { const s = waPhone(p); return s.startsWith('972')
 
 /* vCard 2.1/3/4, including Android's quoted-printable export */
 export function parseVcf(text) {
-  const src = text.replace(/=\r?\n/g, '').replace(/\r?\n[ \t]/g, '');
+  const src = text.replace(/^[^\n]*QUOTED-PRINTABLE[^\n]*(?:=\r?\n[^\n]*)+/gim, m => m.replace(/=\r?\n/g, '')).replace(/\r?\n[ \t]/g, '');
   const out = [];
   for (const card of src.split(/BEGIN:VCARD/i).slice(1)) {
     let name = '', alt = ''; const tels = [];
@@ -61,5 +61,12 @@ export function parseVcf(text) {
     if (name || alt || tels.length) out.push({ name: name || alt || tels[0], phone: bestTel(tels) });
   }
   return out;
+}
+/* a contact shared as plain text: the number, and whatever is left as the name */
+export function parseText(title, text) {
+  const all = `${title}\n${text}`, tel = all.match(/\+?\d[\d\-\s().]{6,}\d/)?.[0].trim() || '';
+  if (!tel) return [];
+  const name = all.replace(tel, '').split('\n').map(l => l.replace(/^[^:]{0,12}:\s*/, '').trim()).find(Boolean);
+  return [{ name: (name || tel).slice(0, 120), phone: tel }];
 }
 export const bestTel = tels => (tels || []).find(t => /^9725/.test(waPhone(t))) || (tels || [])[0] || '';

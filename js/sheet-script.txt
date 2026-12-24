@@ -1,0 +1,73 @@
+/* תלתל: גיבוי ל-Google Sheets. Paste into Extensions > Apps Script of an empty sheet and deploy as a web app. */
+const LOG = 'גיבוי', LINK = 'חיבור', FOLDER = 'תלתל תמונות', KEEP = 90, CELL = 40000;
+
+function doPost(e) {
+  const lock = LockService.getScriptLock(); let out;
+  try { lock.waitLock(30000); out = handle(JSON.parse(e.postData.contents)); }
+  catch (err) { out = { error: 'script', detail: String(err) }; }
+  finally { lock.releaseLock(); }
+  return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
+}
+
+function handle(q) {
+  const props = PropertiesService.getScriptProperties(), code = props.getProperty('code');
+  if (!code) {
+    /* the first phone to connect sets the code; it is written in the sheet for the next phone */
+    if (q.action !== 'connect' || !/^[A-Z0-9]{12}$/.test(q.code)) return { error: 'code' };
+    props.setProperty('code', q.code);
+    const s = tab(LINK); s.clearContents(); s.getRange(1, 1, 1, 2).setValues([['קוד', "'" + q.code]]);
+  } else if (code !== q.code) return { error: 'code' };
+
+  if (q.action === 'connect') { props.setProperty('device', q.device); return { versions: versions() }; }
+  if (q.action === 'list') return { versions: versions() };
+  if (q.action === 'load') return load(q.key);
+  if (q.action === 'photo') return photo(q.id);
+  if (props.getProperty('device') !== q.device) return { error: 'device' };
+  if (q.action === 'save') return save(q);
+  if (q.action === 'addphoto') return addPhoto(q);
+  return { error: 'action' };
+}
+
+function tab(name) {
+  const book = SpreadsheetApp.getActiveSpreadsheet(); let s = book.getSheetByName(name);
+  if (!s) { s = book.insertSheet(name); s.setRightToLeft(true); }
+  return s;
+}
+
+/* one row per phone per day: key, time, customers, wigs, then the data itself in pieces */
+function rows() { const s = tab(LOG), n = s.getLastRow(); return n < 1 ? [] : s.getRange(1, 1, n, s.getLastColumn()).getValues().map(r => r.map(String)); }
+function versions() { return rows().map(r => ({ key: r[0], at: r[1], clients: +r[2], jobs: +r[3] })).reverse(); }
+function load(key) {
+  const r = rows().find(x => x[0] === key); if (!r) return { error: 'missing' };
+  return { state: r.slice(4).filter(Boolean).map(c => c.slice(1)).join('') };
+}
+function save(q) {
+  JSON.parse(q.state);
+  const s = tab(LOG), row = ['k' + q.day + '_' + q.device, 't' + q.at, q.clients, q.jobs];
+  for (let i = 0; i < q.state.length; i += CELL) row.push('~' + q.state.slice(i, i + CELL));
+  const at = rows().findIndex(r => r[0] === row[0]), n = at < 0 ? s.getLastRow() + 1 : at + 1;
+  if (s.getMaxColumns() < row.length) s.insertColumnsAfter(s.getMaxColumns(), row.length - s.getMaxColumns());
+  if (s.getMaxRows() < n) s.insertRowsAfter(s.getMaxRows(), n - s.getMaxRows());
+  while (row.length < s.getLastColumn()) row.push('');
+  s.getRange(n, 1, 1, row.length).setValues([row]);
+  if (s.getLastRow() > KEEP) s.deleteRows(1, s.getLastRow() - KEEP);
+  SpreadsheetApp.flush();
+  q.tabs.forEach(t => { if (t.name !== LOG && t.name !== LINK) table(t.name, t.rows); });
+  return { ok: true };
+}
+/* the readable tabs; the apostrophe keeps text as text (phone numbers, names that start with =) */
+function table(name, data) {
+  const s = tab(name), w = data[0].length;
+  if (s.getMaxRows() < data.length) s.insertRowsAfter(s.getMaxRows(), data.length - s.getMaxRows());
+  s.clearContents(); s.getRange(1, 1, data.length, w).setValues(data.map(r => r.map(v => typeof v === 'number' || v === '' ? v : "'" + String(v).slice(0, 45000))));
+  s.setFrozenRows(1); s.getRange(1, 1, 1, w).setFontWeight('bold');
+}
+
+function folder() { const f = DriveApp.getFoldersByName(FOLDER); return f.hasNext() ? f.next() : DriveApp.createFolder(FOLDER); }
+function file(id) { const f = folder().getFilesByName(id + '.jpg'); return f.hasNext() ? f.next() : null; }
+function addPhoto(q) {
+  if (!/^[a-z0-9]{1,40}$/.test(q.id)) return { error: 'photo' };
+  if (!file(q.id)) folder().createFile(Utilities.newBlob(Utilities.base64Decode(q.data), 'image/jpeg', q.id + '.jpg'));
+  return { ok: true };
+}
+function photo(id) { const f = file(String(id)); return { data: f ? Utilities.base64Encode(f.getBlob().getBytes()) : '' }; }

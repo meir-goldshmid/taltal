@@ -12,7 +12,7 @@ const W = [255, 255, 255], B = [45, 25, 50];
 export const spec = w => { const t = WAVES[w.wave] || WAVES.straight; return { rgb: rgb((COLORS[w.color] || COLORS.brown)[1]), end: (LENS[w.len] || LENS.long)[1], amp: t[1], freq: t[2] }; };
 
 function shapes(s, ph) {
-  const N = 26, top = 17, f = n => n.toFixed(1);
+  const N = 44, top = 17, f = n => n.toFixed(1);
   const pt = (side, frac, i) => {
     const t = i / N, y = top + t * (s.end - top);
     const out = y < 50 ? 31 * Math.sqrt(Math.max(0, 1 - ((50 - y) / 33) ** 2)) : 31 + (y - 50) * .04;
@@ -28,14 +28,20 @@ function shapes(s, ph) {
     const a = []; for (let i = 0; i <= N; i++) a.push(pt(side, 1, i)); for (let i = N; i >= 0; i--) a.push(pt(side, 0, i));
     return 'M' + a.join('L') + 'Z';
   };
-  return { l: panel(-1), r: panel(1), s: [-1, 1].flatMap(d => [.25, .5, .76].map(k => line(d, k))), back: `M32 50Q32 20 60 18Q88 20 88 50L87 ${f(Math.max(62, s.end - 9))}Q60 ${f(s.end - 3)} 33 ${f(Math.max(62, s.end - 9))}Z` };
+  return { l: panel(-1), r: panel(1), s: [-1, 1].flatMap(d => [.12, .28, .44, .6, .75, .9].map(k => line(d, k))), back: `M32 50Q32 20 60 18Q88 20 88 50L87 ${f(Math.min(96, Math.max(62, s.end - 9)))}Q60 ${f(Math.min(102, s.end - 3))} 33 ${f(Math.min(96, Math.max(62, s.end - 9)))}Z` };
 }
+const tones = c => ({ hi: mix(c, W, .3), mid: mix(c, W, 0), lo: mix(c, B, .3), deep: mix(c, B, .48), line: mix(c, W, .5) });
+let gid = 0;
 export function wigSVG(w, s = spec(w), ph = .4) {
-  const p = shapes(s, ph), c = s.rgb;
-  return `<svg class="wig" viewBox="14 8 92 126" aria-hidden="true"><path class="w-back" d="${p.back}" fill="${mix(c, B, .28)}"/>
-<path d="M53 66h14v24q0 6 13 10v8H40v-8q13-4 13-10z" fill="#ead4d6"/><ellipse cx="60" cy="51" rx="19" ry="25" fill="#f8e8e7"/>
-<path class="w-l" d="${p.l}" fill="${mix(c, B, 0)}"/><path class="w-r" d="${p.r}" fill="${mix(c, B, 0)}"/>
-<g fill="none" stroke="${mix(c, W, .32)}" stroke-width="1" stroke-linecap="round" class="w-s" opacity=".75">${p.s.map(d => `<path d="${d}"/>`).join('')}</g></svg>`;
+  const p = shapes(s, ph), t = tones(s.rgb), g = 'g' + ++gid;
+  return `<svg class="wig" viewBox="14 8 92 126" aria-hidden="true"><defs><linearGradient id="${g}" gradientUnits="userSpaceOnUse" x1="0" y1="16" x2="0" y2="${s.end.toFixed(1)}"><stop offset="0" stop-color="${t.mid}"/><stop offset=".2" stop-color="${t.hi}"/><stop offset=".45" stop-color="${t.mid}"/><stop offset=".72" stop-color="${t.hi}"/><stop offset="1" stop-color="${t.lo}"/></linearGradient>
+<linearGradient id="${g}s" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fdf3f0"/><stop offset="1" stop-color="#ecd2cf"/></linearGradient></defs>
+<path class="w-back" d="${p.back}" fill="${t.deep}"/>
+<path d="M53 64v17q0 8-13 12-10 3-11 13h62q-1-10-11-13-13-4-13-12V64z" fill="url(#${g}s)"/><path d="M53 70q7 8 14 0v7q-7 6-14 0z" fill="#c9a2a4" opacity=".45"/>
+<ellipse cx="60" cy="50" rx="18.500" ry="25.500" fill="url(#${g}s)"/>
+<path class="w-l" d="${p.l}" fill="url(#${g})"/><path class="w-r" d="${p.r}" fill="url(#${g})"/>
+<g fill="none" stroke-linecap="round" class="w-s">${p.s.map((d, i) => `<path d="${d}" stroke="${i % 2 ? t.deep : t.line}" stroke-width="${i % 2 ? .7 : .8}" opacity="${i % 2 ? .4 : .6}"/>`).join('')}</g>
+<g fill="none" stroke="#fff" stroke-linecap="round" opacity=".3" stroke-width="3.500"><path d="M37 39q3-9 12-13"/><path d="M83 39q-3-9-12-13"/></g></svg>`;
 }
 
 /* one frame loop for everything that moves; anything removed from the page drops out */
@@ -51,11 +57,13 @@ export function animate(el, fn) { live.add({ el, fn }); kick(); }
 export function liveWig(el, w) {
   let to = spec(w), cur = structuredClone(to); el.innerHTML = wigSVG(w);
   const q = s => el.querySelector(s), parts = { back: q('.w-back'), l: q('.w-l'), r: q('.w-r'), g: q('.w-s') }, lines = [...parts.g.children];
+  const stops = el.querySelectorAll('linearGradient:first-child stop'), grad = q('linearGradient');
   const paint = ph => {
-    const p = shapes(cur, ph), c = cur.rgb;
-    parts.back.setAttribute('d', p.back); parts.back.setAttribute('fill', mix(c, B, .28));
-    for (const k of ['l', 'r']) { parts[k].setAttribute('d', p[k]); parts[k].setAttribute('fill', mix(c, B, 0)); }
-    parts.g.setAttribute('stroke', mix(c, W, .32)); lines.forEach((n, i) => n.setAttribute('d', p.s[i]));
+    const p = shapes(cur, ph), t = tones(cur.rgb);
+    parts.back.setAttribute('d', p.back); parts.back.setAttribute('fill', t.deep);
+    for (const k of ['l', 'r']) parts[k].setAttribute('d', p[k]);
+    ['mid', 'hi', 'mid', 'hi', 'lo'].forEach((k, i) => stops[i].setAttribute('stop-color', t[k])); grad.setAttribute('y2', cur.end.toFixed(1));
+    lines.forEach((n, i) => { n.setAttribute('d', p.s[i]); n.setAttribute('stroke', i % 2 ? t.deep : t.line); });
   };
   const calm = still();
   if (!calm) animate(el, t => {
@@ -67,23 +75,26 @@ export function liveWig(el, w) {
   return { set(n) { to = spec(n); if (calm) { cur = structuredClone(to); paint(.4); } } };
 }
 
-/* the lock of hair across the home card, in the colours of the wigs in the salon */
+/* a lock of silky hair across the home card, in the colours of the wigs in the salon */
 export function lock(canvas, colors) {
-  const c = canvas.getContext('2d'), list = colors.length ? colors : ['blonde', 'chestnut', 'honey'];
-  const S = Array.from({ length: 26 }, (_, i) => ({ c: rgb((COLORS[list[i % list.length]] || COLORS.brown)[1]), o: i / 25 - .5, k: (i * 7 % 10) / 10 }));
+  const c = canvas.getContext('2d'), list = [...new Set(colors.length ? colors : ['honey', 'chestnut', 'blonde'])], N = 84;
+  const S = Array.from({ length: N }, (_, i) => ({ c: rgb((COLORS[list[Math.floor(i / N * list.length)]] || COLORS.brown)[1]), o: i / (N - 1) - .5, k: (i * 37 % 100) / 100 }));
+  let last = -99;
   const draw = t => {
-    const d = Math.min(3, devicePixelRatio || 1), w = canvas.clientWidth, h = canvas.clientHeight;
-    if (!w) return;
-    if (canvas.width !== Math.round(w * d)) { canvas.width = w * d; canvas.height = h * d; }
+    if (t - last < 30 && t) return; last = t;
+    const d = Math.min(2, devicePixelRatio || 1), w = canvas.clientWidth, h = canvas.clientHeight; if (!w) return;
+    if (canvas.width !== Math.round(w * d)) { canvas.width = Math.round(w * d); canvas.height = Math.round(h * d); }
     c.setTransform(d, 0, 0, d, 0, 0); c.clearRect(0, 0, w, h); c.lineCap = 'round';
+    const shine = .5 + .32 * Math.sin(t / 2900);
     for (const s of S) {
       c.beginPath();
-      for (let x = -10; x <= w + 10; x += 7) {
-        const u = x / w, spread = 20 + 26 * Math.sin(u * 3.1 + t / 2600);
-        const y = h * .55 + Math.sin(u * 5.2 - t / 1700 + s.k * .5) * 13 + s.o * spread + Math.sin(u * 11 + s.k * 6 + t / 1300) * 2;
+      for (let x = -12; x <= w + 12; x += 12) {
+        const u = x / w, turn = u * 2.7 + .5 + t / 4200, y = h * .42 + Math.sin(u * 4.4 - t / 2300) * 17 + s.o * 66 * Math.cos(turn) + (s.k - .5) * 30 * Math.sin(turn) + Math.sin(u * 9 + s.k * 6 + t / 1900) * 1.6;
         x < 0 ? c.moveTo(x, y) : c.lineTo(x, y);
       }
-      c.strokeStyle = mix(s.c, W, .12 + s.k * .5); c.globalAlpha = .85; c.lineWidth = 1.2 + s.k * 1.8; c.stroke();
+      const g = c.createLinearGradient(0, 0, w, 0), at = shine + s.o * .22, base = mix(s.c, s.k > .5 ? W : B, s.k > .5 ? .12 : .16), hi = mix(s.c, W, .62);
+      g.addColorStop(0, base); g.addColorStop(Math.max(.01, at - .2), base); g.addColorStop(Math.min(.98, Math.max(.02, at)), hi); g.addColorStop(Math.min(.99, at + .2), base); g.addColorStop(1, base);
+      c.strokeStyle = g; c.globalAlpha = .82; c.lineWidth = .8 + s.k * 1.3; c.stroke();
     }
     c.globalAlpha = 1;
   };

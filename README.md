@@ -1,10 +1,12 @@
 # תלתל
 
-CRM לסלון פאות: לקוחות, מחירון, קבלת פאות, תשלומים, חובות, הוצאות והודעות בוואטסאפ.
+CRM לסלון פאות: לקוחות, מחירון, קבלת פאות, תשלומים, חובות, הוצאות, הודעות בוואטסאפ וגיבוי אוטומטי ל-Google Sheets.
 
 https://meir-goldshmid.github.io/taltal/
 
-Static PWA, no build and no server. All data stays in IndexedDB on the device; backup and restore are in Settings.
+Static PWA, no build and no server. Data lives in IndexedDB on the device.
 
 - `js/store.js` data, sums, undo. `js/wig.js` the drawn wig and animations. `js/ui.js` sheets, back button, toasts. `js/app.js` pages and forms.
+- `js/sync.js` sends every change to the owner's own Google Sheet through `js/sheet-script.txt`, an Apps Script they paste into that sheet. One version is kept per phone per day, photos go to a Drive folder.
+- The app is a share target: a contact card shared from the phone arrives through `sw.js` (`/share`).
 - On every release bump `VERSION` in `sw.js`, and add new files to `FILES` there.

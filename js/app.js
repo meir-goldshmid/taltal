@@ -1,6 +1,7 @@
-import { $, $$, esc, uid, num, r2, fmt, money, today, addDays, daysBetween, dayLabel, fullDate, monthLabel, addMonths, waPhone, showPhone, parseVcf, bestTel } from './util.js';
+import { $, $$, esc, uid, num, r2, fmt, money, iso, parse, today, addDays, daysBetween, dayLabel, fullDate, monthLabel, addMonths, waPhone, showPhone, parseVcf, parseText, bestTel } from './util.js';
 import * as S from './store.js';
-import { COLORS, LENS, WAVES, wigName, wigSVG, liveWig, lock, curls } from './wig.js';
+import { COLORS, LENS, WAVES, wigName, wigSVG, liveWig, lock, curls, still } from './wig.js';
+import * as Sync from './sync.js';
 import { icon, sheet, closeSheets, toast, roll, go, back, initNav, markSeen } from './ui.js';
 
 const view = $('#view');
@@ -9,7 +10,9 @@ const ORDER = Object.keys(STATUS);
 const METHODS = ['ביט', 'מזומן', 'אשראי', 'העברה', 'צ׳ק'];
 const OUT_CATS = ['חומרים', 'ציוד', 'שכירות', 'נסיעות', 'פרסום', 'אחר'], IN_CATS = ['מכירת פאה', 'השכרת פאה', 'אחר'];
 const MSG = { received: 'התקבלה', ready: 'מוכנה', remind: 'תזכורת תשלום', paid: 'התשלום התקבל' };
-const ui = { jobs: 'active', jobQ: '', cliQ: '', month: today().slice(0, 7) };
+const ui = { jobs: 'active', jobQ: '', cliQ: '', month: today().slice(0, 7), day: today(), setup: false };
+const SUGGEST = ['סירוק', 'חפיפה', 'פן', 'בייביליס', 'צביעה', 'תספורת', 'גוונים', 'שורשים', 'החלקה', 'תיקון', 'הוספת שיער', 'החלפת לייס'];
+const newSvc = (name, price = 0) => ({ id: uid(), name, price, cat: '' });
 let draft = null, installEvt = null;
 const hasContacts = 'contacts' in navigator && 'select' in navigator.contacts;
 
@@ -29,7 +32,7 @@ const pick = (box, fn) => box.addEventListener('click', e => {
 const opts = (list, cur) => list.map(([v, t]) => `<button type="button" class="chip" data-v="${esc(v)}" aria-pressed="${v === cur}">${esc(t)}</button>`).join('');
 const jobCard = (j, i = 0) => {
   const c = S.client(j.clientId), late = j.due && j.status !== 'delivered' && j.status !== 'ready' && j.due < today();
-  return `<a class="item" href="#/job/${esc(j.id)}" style="--i:${i}"><span class="pic">${wigSVG(j.wig)}</span><span class="txt"><b>${esc(c?.name)}</b><small>${esc(wigName(j.wig))}${j.items.length ? ' · ' + esc(j.items.map(x => x.name).join(', ')) : ''}</small><small class="${late ? 'owe-t' : ''}">${STATUS[j.status]}${j.due && j.status !== 'delivered' ? ' · ' + dayLabel(j.due) : ''}</small></span><span class="end">${money(S.total(j))}${payTag(j)}</span></a>`;
+  return `<a class="item" href="#/job/${esc(j.id)}" style="--i:${i}"><span class="pic">${wigSVG(j.wig)}</span><span class="txt"><b>${esc(c?.name)}</b><small>${esc(wigName(j.wig))}${j.items.length ? ' · ' + esc(j.items.map(x => x.name).join(', ')) : ''}</small><small class="${late ? 'owe-t' : ''}">${STATUS[j.status]}${j.due && j.status !== 'delivered' ? ' · ' + dayLabel(j.due) : ''}</small><span class="prog">${ORDER.map((x, k) => `<i class="${k <= ORDER.indexOf(j.status) ? 'on' : ''}"></i>`).join('')}</span></span><span class="end">${money(S.total(j))}${payTag(j)}</span></a>`;
 };
 const debtors = () => S.state.clients.map(c => {
   const jobs = S.jobsOf(c.id).filter(j => S.debt(j) > 0);
@@ -42,31 +45,42 @@ const dueReminders = () => debtors().filter(d => {
 });
 const debtRow = (d, i = 0) => `<div class="item" style="--i:${i}"><a class="grow" href="#/client/${esc(d.c.id)}">${ava(d.c)}<span class="txt"><b>${esc(d.c.name)}</b><small>${d.last ? 'תזכורת ' + dayLabel(d.last) : 'ללא תזכורת'}</small></span><span class="owe-t">${money(d.sum)}</span></a><button class="round wa-b" data-act="remind" data-id="${esc(d.c.id)}" aria-label="תזכורת בוואטסאפ ל${esc(d.c.name)}">${icon('wa')}</button></div>`;
 const emptyBox = (text, act, label) => `<div class="empty"><div class="wig-live" data-wig='{"color":"honey","len":"long","wave":"wavy"}'></div><p>${text}</p>${act ? `<button class="btn main" data-act="${act}">${label}</button>` : ''}</div>`;
-const topBar = (title, right = '', isBack = false) => `<header class="top">${isBack ? `<button class="round" data-act="back" aria-label="חזרה">${icon('back')}</button>` : ''}<h1 tabindex="-1">${esc(title)}</h1>${right}</header>`;
+const topBar = (title, right = '', isBack = false, sub = '') => `<header class="top">${isBack ? `<button class="round" data-act="back" aria-label="חזרה">${icon('back')}</button>` : ''}<h1 tabindex="-1">${sub ? `<small>${esc(sub)}</small>` : ''}${esc(title)}</h1>${right}</header>`;
+const wigCard = (j, i) => `<a class="wcard" href="#/job/${esc(j.id)}" style="--i:${i}"><span class="pic">${wigSVG(j.wig)}</span><b>${esc(S.client(j.clientId)?.name)}</b><small>${STATUS[j.status]}</small></a>`;
 const kv = (a, b, cls = '') => `<div class="kv ${cls}"><span>${a}</span>${b}</div>`;
 
 /* ---------- pages ---------- */
 const PAGES = {
   home() {
-    const s = S.state, m = today().slice(0, 7), inc = r2(S.cashflow().filter(x => x.type === 'in' && x.date.startsWith(m)).reduce((a, x) => a + x.amount, 0));
-    const act = s.jobs.filter(j => j.status === 'received' || j.status === 'work'), ready = s.jobs.filter(j => j.status === 'ready');
+    const s = S.state, t = today(), m = t.slice(0, 7), flow = S.cashflow().filter(x => x.type === 'in');
+    const inc = r2(flow.filter(x => x.date.startsWith(m)).reduce((a, x) => a + x.amount, 0));
+    /* the same days of last month, so the comparison is fair mid-month */
+    const pm = addMonths(m, -1), prev = r2(flow.filter(x => x.date.startsWith(pm) && x.date.slice(8) <= t.slice(8)).reduce((a, x) => a + x.amount, 0));
+    const act = s.jobs.filter(j => j.status === 'received' || j.status === 'work'), ready = s.jobs.filter(j => j.status === 'ready'), inShop = [...act, ...ready];
     const owed = r2(debtors().reduce((a, d) => a + d.sum, 0)), rem = dueReminders();
-    const next = [...act, ...ready].sort((a, b) => (a.due || '9') < (b.due || '9') ? -1 : 1).slice(0, 5);
-    const bk = s.settings.lastBackup || s.settings.since, needBk = s.jobs.length > 0 && daysBetween(bk, today()) >= 14;
-    return `${topBar(s.settings.biz || 'תלתל', `<button class="round" data-act="search" aria-label="חיפוש">${icon('search')}</button><a class="round" href="#/settings" aria-label="הגדרות">${icon('gear')}</a>`)}
-    <a class="hero" href="#/money" style="--i:1"><small>הכנסות ${monthLabel(m, 'short')}</small><span class="big n" dir="ltr" data-roll="${inc}" data-key="inc"></span><canvas id="lock"></canvas></a>
-    <div class="tiles" style="--i:2"><button class="tile sky" data-act="tile" data-v="active"><b>${act.length}</b><span>בעבודה</span></button><button class="tile mint" data-act="tile" data-v="ready"><b>${ready.length}</b><span>מוכנות</span></button><a class="tile rose" href="#/debts"><b><span class="n" dir="ltr" data-roll="${owed}" data-key="owed"></span></b><span>חובות</span></a></div>
-    ${needBk ? '<div class="sec" style="--i:3"><h2>גיבוי</h2><button class="link" data-act="backup">גיבוי עכשיו</button></div>' : ''}
-    ${rem.length ? `<div class="sec" style="--i:3"><h2>תזכורות לשליחה</h2><a class="link" href="#/debts">כל החובות</a></div><div class="list">${rem.slice(0, 4).map(debtRow).join('')}</div>` : ''}
-    ${next.length ? `<div class="sec" style="--i:4"><h2>מסירות קרובות</h2></div><div class="list">${next.map(jobCard).join('')}</div>` : s.jobs.length ? '' : emptyBox('אין פאות עדיין', 'new', 'קבלת פאה')}`;
+    /* anything overdue is counted under today */
+    if (ui.day < t || ui.day > addDays(t, 6)) ui.day = t;
+    const on = d => inShop.filter(j => j.due && (d === t ? j.due <= t : j.due === d)), week = Array.from({ length: 7 }, (_, i) => addDays(t, i)), list = on(ui.day);
+    const sy = Sync.info(), bk = s.settings.lastBackup || s.settings.since;
+    const needBk = s.jobs.length > 0 && (sy ? sy.dirty && daysBetween(sy.at ? iso(new Date(sy.at)) : t, t) >= 3 : daysBetween(bk, t) >= 14);
+    const date = new Date().toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'long' });
+    const days = week.map(d => `<button data-act="day" data-v="${d}" aria-pressed="${d === ui.day}" class="h${Math.min(2, on(d).length)}" aria-label="${dayLabel(d)}, ${on(d).length} מסירות">${'אבגדהוש'[parse(d).getDay()]}׳<b>${+d.slice(8)}</b><i></i></button>`).join('');
+    return `${topBar(s.settings.biz || 'תלתל', `<button class="round" data-act="search" aria-label="חיפוש">${icon('search')}</button><a class="round" href="#/settings" aria-label="הגדרות">${icon('gear')}</a>`, false, date)}
+    <a class="hero" href="#/money" style="--i:1"><small>הכנסות החודש</small><span class="big n" dir="ltr" data-roll="${inc}" data-key="inc"></span>${prev ? `<span class="vs"><span dir="ltr">${inc >= prev ? '+' : '−'}${fmt(Math.round(Math.abs(inc - prev) / prev * 100))}%</span> מחודש שעבר</span>` : ''}<canvas id="lock"></canvas></a>
+    <div class="stats" style="--i:2"><button data-act="tile" data-v="active"><b>${act.length}</b><span>בעבודה</span></button><button data-act="tile" data-v="ready"><b>${ready.length}</b><span>מוכנות</span></button><a href="#/debts"><b class="${owed ? 'owe-t' : ''}"><span class="n" dir="ltr" data-roll="${owed}" data-key="owed"></span></b><span>חובות</span></a></div>
+    ${needBk ? `<div class="sec" style="--i:3"><h2>גיבוי</h2><button class="link" data-act="${sy ? 'sheet' : 'backup'}">גיבוי עכשיו</button></div>` : ''}
+    ${s.services.length ? '' : `<div class="sec" style="--i:3"><h2>מחירון</h2><a class="link" href="#/prices">הגדרת שירותים</a></div>`}
+    ${s.jobs.length ? `<div class="sec" style="--i:3"><h2>מסירות</h2></div><div class="week" style="--i:3">${days}</div>${list.length ? `<div class="list gap">${list.map(jobCard).join('')}</div>` : '<p class="none">אין מסירות</p>'}` : emptyBox('אין פאות עדיין', 'new', 'קבלת פאה')}
+    ${rem.length ? `<div class="sec" style="--i:4"><h2>תזכורות לשליחה</h2><a class="link" href="#/debts">כל החובות</a></div><div class="list">${rem.slice(0, 4).map(debtRow).join('')}</div>` : ''}
+    ${inShop.length ? `<div class="sec" style="--i:5"><h2>בסלון עכשיו</h2></div><div class="rail">${inShop.map(wigCard).join('')}</div>` : ''}`;
   },
   jobs() {
     return `${topBar('פאות')}<div class="find">${icon('search')}<input id="q" type="search" placeholder="חיפוש" aria-label="חיפוש" value="${esc(ui.jobQ)}"></div>
     <div class="chips">${chips([['active', 'בעבודה'], ['ready', 'מוכנות'], ['owe', 'חוב'], ['delivered', 'נמסרו'], ['all', 'הכל']], ui.jobs, 'jobfilter')}</div><div id="res" style="margin-top:14px">${jobResults()}</div>`;
   },
   clients() {
-    return `${topBar('לקוחות', `<button class="round" data-act="import" aria-label="הוספה מאנשי הקשר">${icon('book')}</button><button class="round" data-act="newclient" aria-label="לקוח חדש">${icon('plus')}</button>`)}
-    <div class="find">${icon('search')}<input id="q" type="search" placeholder="שם או טלפון" aria-label="חיפוש" value="${esc(ui.cliQ)}"></div><div id="res">${clientResults()}</div>`;
+    return `${topBar('לקוחות', `<button class="round" data-act="newclient" aria-label="לקוח חדש">${icon('plus')}</button>`)}
+    <div class="find">${icon('search')}<input id="q" type="search" placeholder="שם או טלפון" aria-label="חיפוש" value="${esc(ui.cliQ)}"></div><div class="${hasContacts ? 'row2' : 'stack'}" style="margin-bottom:12px">${hasContacts ? `<button class="btn" data-act="import">${icon('book')}אנשי קשר</button>` : ''}<button class="btn" data-act="vcf">${icon('card')}כרטיס</button></div><div id="res">${clientResults()}</div>`;
   },
   client(id) {
     const c = S.client(id); if (!c) return null;
@@ -84,7 +98,7 @@ const PAGES = {
     const steps = ORDER.map((s, i) => `<button data-act="status" data-id="${E}" data-v="${s}" class="${i <= k ? 'on' : ''} ${i === k ? 'now' : ''}" ${i === k ? 'aria-current="step"' : ''}><i>${icon('check')}</i>${STATUS[s]}</button>`).join('');
     const pays = j.payments.map(x => `<div class="kv" style="align-items:center;padding:2px 0"><span>${dayLabel(x.date)}${x.method ? ' · ' + esc(x.method) : ''}</span><span class="mid">${money(x.amount)}<button class="round" data-act="delpay" data-id="${E}" data-v="${esc(x.id)}" aria-label="מחיקת תשלום">${icon('trash')}</button></span></div>`).join('');
     return `${topBar(c.name, `<button class="round" data-act="share" data-id="${E}" aria-label="שיתוף סיכום">${icon('share')}</button><button class="round" data-act="editjob" data-id="${E}" aria-label="עריכה">${icon('edit')}</button>`, true)}
-    <a class="stage" href="#/client/${esc(c.id)}" style="--i:1"><div class="wig-live" data-wig="${esc(JSON.stringify(j.wig))}"></div><div class="stack about"><h2>${esc(wigName(j.wig))}</h2><span>${WAVES[j.wig.wave]?.[0] || ''}</span>${payTag(j)}<small>התקבלה ${dayLabel(j.created)}</small>${j.due ? `<small>מסירה ${dayLabel(j.due)}</small>` : ''}</div></a>
+    <a class="show" href="#/client/${esc(c.id)}" style="--i:1"><div class="wig-live" data-wig="${esc(JSON.stringify(j.wig))}"></div><h2>${esc(wigName(j.wig))}</h2><small>${[WAVES[j.wig.wave]?.[0], 'התקבלה ' + dayLabel(j.created), j.due && 'מסירה ' + dayLabel(j.due)].filter(Boolean).join(' · ')}</small>${payTag(j)}</a>
     <div class="card gap" style="--i:2"><div class="steps" style="--p:${k / 3}">${steps}</div></div>
     <div class="row2 gap" style="--i:3"><button class="btn main" data-act="pay" data-id="${E}" ${b <= 0 ? 'disabled' : ''}>${icon('money')}תשלום</button><button class="btn wa-b" data-act="wajob" data-id="${E}">${icon('wa')}הודעה</button></div>
     <div class="card gap" style="--i:4">${j.items.map(i => kv(esc(i.name) + (i.qty > 1 ? ` <span class="n" dir="ltr">×${i.qty}</span>` : ''), money(i.price * i.qty))).join('')}${j.discount ? kv('הנחה', money(-j.discount)) : ''}${kv('סך הכל', money(S.total(j)), 't')}${p ? kv('שולם', money(p)) : ''}${b ? kv(b > 0 ? 'יתרה' : 'זיכוי', money(Math.abs(b)), 't ' + (b > 0 ? 'owe-t' : 'ok-t')) : ''}</div>
@@ -119,16 +133,25 @@ const PAGES = {
     ${rows ? `<div class="sec"><h2>תנועות</h2></div><div class="list">${rows}</div>` : ''}`;
   },
   prices() {
-    const by = new Map(); for (const s of S.state.services) by.set(s.cat, [...(by.get(s.cat) || []), s]);
-    return `${topBar('מחירון', `<button class="round" data-act="svc" aria-label="שירות חדש">${icon('plus')}</button>`, true)}${[...by].map(([c, l]) => `<div class="sec"><h2>${esc(c)}</h2></div><div class="list">${l.map((s, i) => `<button class="item" style="--i:${i};padding-inline:18px" data-act="svc" data-id="${esc(s.id)}"><span class="txt"><b>${esc(s.name)}</b></span>${money(s.price)}</button>`).join('')}</div>`).join('')}${by.size ? '' : emptyBox('אין שירותים', 'svc', 'שירות חדש')}`;
+    const l = S.state.services, more = SUGGEST.filter(n => !l.some(s => s.name === n));
+    return `${topBar('מחירון', `<button class="round" data-act="svc" aria-label="שירות חדש">${icon('plus')}</button>`, !ui.setup)}
+    <div class="list">${l.map((s, i) => `<div class="item" style="--i:${i}"><button class="grow" data-act="svc" data-id="${esc(s.id)}" style="padding-inline-start:10px"><span class="txt"><b>${esc(s.name)}</b></span></button><span class="pw"><input class="price" type="number" inputmode="decimal" min="0" placeholder="מחיר" aria-label="מחיר ${esc(s.name)}" data-price="${esc(s.id)}" value="${s.price || ''}"></span></div>`).join('')}</div>
+    ${more.length ? `<div class="sec"><h2>הוספת שירותים</h2></div><div class="chips wrapd">${more.map(n => `<button class="chip" data-act="suggest" data-v="${esc(n)}">${icon('plus')}${esc(n)}</button>`).join('')}<button class="chip" data-act="svc">${icon('plus')}שירות אחר</button></div>` : ''}
+    ${ui.setup ? '<button class="btn main" style="margin-top:28px" data-act="setupdone">סיום</button>' : ''}`;
   },
   settings() {
     const s = S.state.settings;
     const row = (act, ic, t, sub = '') => `<button class="item" data-act="${act}" style="padding-inline:16px">${icon(ic)}<span class="txt"><b>${t}</b>${sub ? `<small>${sub}</small>` : ''}</span></button>`;
     return `${topBar('הגדרות', '', true)}<div class="card stack" style="--i:1"><label class="f">שם העסק<input data-set="biz" maxlength="80" value="${esc(s.biz)}"></label><label class="f">קישור לתשלום<input data-set="payLink" type="url" dir="ltr" maxlength="300" value="${esc(s.payLink)}"></label><label class="f">ימים בין תזכורות<input data-set="remindDays" type="number" inputmode="numeric" min="1" value="${s.remindDays}"></label></div>
-    <div class="list gap">${row('prices', 'tag', 'מחירון')}${row('templates', 'msg', 'נוסח הודעות')}${row('vcf', 'book', 'ייבוא קובץ אנשי קשר')}${row('backup', 'share', 'גיבוי', s.lastBackup ? 'גיבוי אחרון ' + dayLabel(s.lastBackup) : '')}${row('restore', 'down', 'שחזור מגיבוי')}${installEvt ? row('install', 'plus', 'התקנה במסך הבית') : ''}</div>`;
+    <div class="list gap">${row('prices', 'tag', 'מחירון')}${row('templates', 'msg', 'נוסח הודעות')}${row('vcf', 'book', 'ייבוא קובץ אנשי קשר')}${row('sheet', 'cloud', 'גיבוי ל-Google Sheets', syncText())}${row('backup', 'share', 'גיבוי לקובץ', s.lastBackup ? 'גיבוי אחרון ' + dayLabel(s.lastBackup) : '')}${row('restore', 'down', 'שחזור מקובץ')}${installEvt ? row('install', 'plus', 'התקנה במסך הבית') : ''}</div>`;
   },
 };
+const clock = t => { const d = new Date(t); return `${dayLabel(iso(d))} ${d.toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' })}`; };
+const SYNC_ERR = { net: 'אין חיבור לגיליון', code: 'קוד שגוי', device: 'הגיליון מחובר לטלפון אחר', script: 'שגיאה בגיליון' };
+function syncText() {
+  const i = Sync.info(); if (!i) return 'לא מחובר';
+  return i.running ? 'מעדכן' : i.error ? SYNC_ERR[i.error] || SYNC_ERR.script : i.dirty ? 'ממתין לעדכון' : i.at ? 'עודכן ' + clock(i.at) : 'מחובר';
+}
 function jobResults() {
   const q = ui.jobQ.trim().toLowerCase(), f = ui.jobs;
   const inTab = j => f === 'all' || (f === 'active' ? j.status === 'received' || j.status === 'work' : f === 'owe' ? S.debt(j) > 0 : j.status === f);
@@ -202,7 +225,7 @@ function vars(c, jobs) {
 function message(cid, jobIds, kind) {
   const c = S.client(cid); if (!c) return;
   const jobs = jobIds.map(S.job).filter(Boolean), v = vars(c, jobs), T = S.state.settings.templates; let cur = kind;
-  const text = k => k === 'free' ? `שלום ${c.name}, ` : fill(T[k], v);
+  const text = k => k === 'free' ? `היי ${c.name}, ` : fill(T[k], v);
   sheet({
     title: 'הודעה ל' + c.name,
     html: `<div class="chips wrapd" id="k">${opts([...(jobs.length ? Object.entries(MSG) : []), ['free', 'חופשי']], cur)}</div><textarea id="t" rows="8" aria-label="נוסח ההודעה">${esc(text(cur))}</textarea><button class="btn wa-b" id="go">${icon('wa')}פתיחה בוואטסאפ</button>`,
@@ -240,13 +263,21 @@ function addMany(list) {
   if (!add.length) return toast('הלקוחות כבר קיימים');
   undoable(add.length === 1 ? 'לקוח אחד נוסף' : `${add.length} לקוחות נוספו`, s => s.clients.push(...add));
 }
-const importContacts = async () => { if (!hasContacts) return importVcf(); const l = await pickContacts(true); if (l.length) addMany(l); };
+const importContacts = async () => { const l = await pickContacts(true); if (l.length) addMany(l); };
 function chooseFile(accept, fn) {
   const i = Object.assign(document.createElement('input'), { type: 'file', accept, className: 'vh' }); document.body.append(i);
   i.onchange = () => { const f = i.files[0]; i.remove(); if (f) fn(f); }; i.oncancel = () => i.remove(); i.click();
 }
-const importVcf = () => chooseFile('.vcf,text/vcard,text/x-vcard', async f => {
-  const l = parseVcf(await f.text()).sort((a, b) => a.name.localeCompare(b.name, 'he')); if (!l.length) return toast('לא נמצאו אנשי קשר בקובץ');
+const CARD = '.vcf,text/vcard,text/x-vcard';
+const importVcf = () => chooseFile(CARD, async f => takeCards(parseVcf(await f.text())));
+/* one card opens a filled form, several open a list to choose from */
+function takeCards(l) {
+  if (!l.length) return toast('לא נמצא איש קשר');
+  if (l.length > 1) return chooseMany(l.sort((a, b) => a.name.localeCompare(b.name, 'he')));
+  const old = byPhone(l[0].phone); if (old) { go('#/client/' + old.id); return toast('הלקוח כבר קיים'); }
+  clientForm(null, l[0]);
+}
+function chooseMany(l) {
   const on = new Set();
   sheet({
     title: 'בחירת לקוחות', full: true, html: `<div class="find" style="margin:0">${icon('search')}<input id="cq" type="search" placeholder="חיפוש" aria-label="חיפוש"></div><div class="list" id="cl"></div><div class="foot"><button class="btn main" id="ok" disabled>הוספה</button></div>`,
@@ -264,7 +295,7 @@ const importVcf = () => chooseFile('.vcf,text/vcard,text/x-vcard', async f => {
       $('#ok', r).onclick = async () => { await closeSheets(1); addMany([...on].map(i => l[i])); };
     },
   });
-});
+}
 function bad(el) {
   el.classList.remove('err'); void el.offsetWidth; el.classList.add('err'); el.scrollIntoView({ block: 'center', behavior: 'smooth' });
   if (el.matches('input,textarea')) { el.focus({ preventScroll: true }); el.addEventListener('input', () => el.classList.remove('err'), { once: true }); }
@@ -273,9 +304,11 @@ function clientForm(id, preset = {}, done) {
   const c = id ? S.client(id) : { name: preset.name || '', phone: preset.phone || '', note: '' };
   sheet({
     title: id ? 'עריכת לקוח' : 'לקוח חדש',
-    html: `${hasContacts ? `<button class="btn" id="ct">${icon('book')}מאנשי הקשר</button>` : ''}<label class="f">שם<input id="n" maxlength="120" autocomplete="off" value="${esc(c.name)}"></label><label class="f">טלפון<input id="p" type="tel" maxlength="40" autocomplete="off" value="${esc(c.phone)}"></label><label class="f">הערות<textarea id="o" rows="3" maxlength="2000">${esc(c.note)}</textarea></label><button class="btn main" id="ok">שמירה</button>${id ? '<button class="btn bad" id="del">מחיקה</button>' : ''}`,
+    html: `${id ? '' : `<div class="${hasContacts ? 'row2' : 'stack'}">${hasContacts ? `<button class="btn" id="ct">${icon('book')}אנשי קשר</button>` : ''}<button class="btn" id="cd">${icon('card')}כרטיס</button></div>`}<label class="f">שם<input id="n" maxlength="120" autocomplete="off" value="${esc(c.name)}"></label><label class="f">טלפון<input id="p" type="tel" maxlength="40" autocomplete="off" value="${esc(c.phone)}"></label><label class="f">הערות<textarea id="o" rows="3" maxlength="2000">${esc(c.note)}</textarea></label><button class="btn main" id="ok">שמירה</button>${id ? '<button class="btn bad" id="del">מחיקה</button>' : ''}`,
     onOpen(r) {
-      if (hasContacts) $('#ct', r).onclick = async () => { const [x] = await pickContacts(false); if (x) { $('#n', r).value = x.name; $('#p', r).value = x.phone; } };
+      const put = x => { if (x) { $('#n', r).value = x.name; $('#p', r).value = x.phone; } };
+      if (!id && hasContacts) $('#ct', r).onclick = async () => put((await pickContacts(false))[0]);
+      if (!id) $('#cd', r).onclick = () => chooseFile(CARD, async f => { const [x] = parseVcf(await f.text()); x ? put(x) : toast('לא נמצא איש קשר'); });
       $('#ok', r).onclick = async () => {
         const v = { name: $('#n', r).value.trim(), phone: $('#p', r).value.trim(), note: $('#o', r).value.trim() };
         if (!v.name) return bad($('#n', r));
@@ -362,8 +395,8 @@ function jobForm(id, clientId) {
     onOpen(r) {
       const q = s => $(s, r), wig = liveWig(q('.wig-live'), f.wig), refresh = () => roll(q('#sum'), sum());
       const cli = () => { const c = S.client(f.clientId); q('#cli').innerHTML = c ? who(c) : `<span class="ava lilac">${icon('people')}</span><span class="txt"><b>בחירת לקוח</b></span>`; q('#cli').classList.remove('err'); };
-      const svcs = () => { q('#svcs').innerHTML = S.state.services.map(s => `<button class="svc" data-v="${esc(s.id)}" aria-pressed="${f.items.some(i => i.sid === s.id)}"><b>${esc(s.name)}</b>${money(s.price)}<span class="tick">${icon('check')}</span></button>`).join('') + `<button class="svc add" id="adds">${icon('plus')}שירות אחר</button>`; };
-      const lines = () => { q('#lines').innerHTML = f.items.map((i, k) => `<div class="line"><b>${esc(i.name)}</b><span class="qty"><button data-q="1" data-k="${k}" aria-label="עוד ${esc(i.name)}">+</button><span>${i.qty}</span><button data-q="-1" data-k="${k}" aria-label="פחות ${esc(i.name)}">−</button></span><input type="number" inputmode="decimal" min="0" data-k="${k}" aria-label="מחיר ${esc(i.name)}" value="${i.price}"></div>`).join(''); };
+      const svcs = () => { q('#svcs').innerHTML = S.state.services.map(s => `<button class="svc" data-v="${esc(s.id)}" aria-pressed="${f.items.some(i => i.sid === s.id)}"><b>${esc(s.name)}</b>${s.price ? money(s.price) : ''}<span class="tick">${icon('check')}</span></button>`).join('') + `<button class="svc add" id="adds">${icon('plus')}שירות אחר</button>`; };
+      const lines = () => { q('#lines').innerHTML = f.items.map((i, k) => `<div class="line"><b>${esc(i.name)}</b><span class="qty"><button data-q="1" data-k="${k}" aria-label="עוד ${esc(i.name)}">+</button><span>${i.qty}</span><button data-q="-1" data-k="${k}" aria-label="פחות ${esc(i.name)}">−</button></span><input type="number" inputmode="decimal" min="0" data-k="${k}" aria-label="מחיר ${esc(i.name)}" placeholder="מחיר" value="${i.price || ''}"></div>`).join(''); };
       const photos = () => { q('#ph').innerHTML = photoAdd('') + f.photos.map(p => `<div class="ph"><img data-photo="${esc(p)}" alt=""><button class="round" data-rm="${esc(p)}" aria-label="הסרת תמונה">${icon('x')}</button></div>`).join(''); loadPhotos(q('#ph'), bag); };
       const pay = () => { if (old) return; q('#paybox').style.display = f.pay === 'owe' ? 'none' : ''; q('#partl').style.display = f.pay === 'part' ? '' : 'none'; };
       cli(); svcs(); lines(); photos(); pay(); refresh();
@@ -407,12 +440,12 @@ function jobForm(id, clientId) {
 }
 function freeItem(fn) {
   sheet({
-    title: 'שירות אחר', html: '<label class="f">שם<input id="n" maxlength="80" autocomplete="off"></label><label class="f">מחיר<input id="p" type="number" inputmode="decimal" min="0"></label><label class="kv tickrow"><span>שמירה במחירון</span><input id="s" type="checkbox"></label><button class="btn main" id="ok">הוספה</button>',
+    title: 'שירות אחר', html: '<label class="f">שם<input id="n" maxlength="80" autocomplete="off"></label><label class="f">מחיר<input id="p" type="number" inputmode="decimal" min="0"></label><label class="kv tickrow"><span>שמירה במחירון</span><input id="s" type="checkbox" checked></label><button class="btn main" id="ok">הוספה</button>',
     onOpen(r) {
       $('#ok', r).onclick = async () => {
         const name = $('#n', r).value.trim(), price = num($('#p', r).value); if (!name) return bad($('#n', r));
-        const sid = $('#s', r).checked ? uid() : ''; await closeSheets(1);
-        if (sid) S.commit(s => s.services.push({ id: sid, name, price, cat: 'אחר' })); fn({ sid, name, price, qty: 1 });
+        const svc = $('#s', r).checked ? newSvc(name, price) : null, sid = svc?.id || ''; await closeSheets(1);
+        if (svc) S.commit(s => s.services.push(svc)); fn({ sid, name, price, qty: 1 });
       };
     },
   });
@@ -449,19 +482,33 @@ function moveForm(type, id) {
   });
 }
 function serviceForm(id) {
-  const o = id ? S.state.services.find(s => s.id === id) : { name: '', price: '', cat: '' };
-  const cats = [...new Set(['טיפוח', 'עיצוב', 'צבע', 'תיקונים', 'אחר', ...S.state.services.map(s => s.cat)])]; let cat = o.cat || cats[0];
+  const o = id ? S.state.services.find(s => s.id === id) : { name: '', price: '' };
   sheet({
-    title: id ? 'עריכת שירות' : 'שירות חדש', html: `<label class="f">שם<input id="n" maxlength="80" autocomplete="off" value="${esc(o.name)}"></label><label class="f">מחיר<input id="p" type="number" inputmode="decimal" min="0" value="${o.price}"></label><div class="chips wrapd" id="c">${opts(cats.map(c => [c, c]), cat)}</div><button class="btn main" id="ok">שמירה</button>${id ? '<button class="btn bad" id="del">מחיקה</button>' : ''}`,
+    title: id ? 'עריכת שירות' : 'שירות חדש', html: `<label class="f">שם<input id="n" maxlength="80" autocomplete="off" value="${esc(o.name)}"></label><label class="f">מחיר<input id="p" type="number" inputmode="decimal" min="0" value="${o.price || ''}"></label><button class="btn main" id="ok">שמירה</button>${id ? '<button class="btn bad" id="del">מחיקה</button>' : ''}`,
     onOpen(r) {
-      pick($('#c', r), v => { cat = v; });
       $('#ok', r).onclick = async () => {
-        const v = { name: $('#n', r).value.trim(), price: num($('#p', r).value), cat }; if (!v.name) return bad($('#n', r));
-        await closeSheets(1); S.commit(s => id ? Object.assign(s.services.find(x => x.id === id) || {}, v) : s.services.push({ id: uid(), ...v }));
+        const v = { name: $('#n', r).value.trim(), price: num($('#p', r).value) }; if (!v.name) return bad($('#n', r));
+        await closeSheets(1); S.commit(s => id ? Object.assign(s.services.find(x => x.id === id) || {}, v) : s.services.push(newSvc(v.name, v.price)));
       };
       if (id) $('#del', r).onclick = async () => { await closeSheets(1); undoable('השירות נמחק', s => { s.services = s.services.filter(x => x.id !== id); }); };
     },
   });
+}
+/* first run: name, then the price list */
+function welcome() {
+  let t = 0;
+  const done = biz => S.commit(s => { s.settings.welcomed = true; if (biz) s.settings.biz = biz; });
+  sheet({
+    title: '', full: true, html: `<div class="hello"><div class="halo"><div class="wig-live"></div></div><h2>תלתל</h2></div><label class="f">שם העסק<input id="b" maxlength="80" autocomplete="organization"></label><button class="btn main" id="ok">המשך למחירון</button><button class="btn bad" style="color:var(--plum)" id="rs">יש לי גיבוי</button>`,
+    onClose() { clearInterval(t); if (!S.state.settings.welcomed) done(); },
+    onOpen(r) {
+      const w = liveWig($('.wig-live', r), { color: 'honey', len: 'long', wave: 'wavy' }), looks = [['chestnut', 'bob', 'straight'], ['black', 'long', 'curly'], ['blonde', 'mid', 'wavy'], ['red', 'long', 'straight'], ['honey', 'long', 'wavy']]; let k = 0;
+      t = setInterval(() => { const [color, len, wave] = looks[k++ % looks.length]; w.set({ color, len, wave }); }, 2200);
+      $('#ok', r).onclick = async () => { const b = $('#b', r).value.trim(); done(b); await closeSheets(1); ui.setup = true; go('#/prices'); };
+      $('#rs', r).onclick = async () => { done(); await closeSheets(1); go('#/settings'); };
+    },
+  });
+
 }
 
 /* ---------- files out ---------- */
@@ -507,6 +554,49 @@ const restore = () => chooseFile('.txt,.json,text/plain,application/json', async
     },
   });
 });
+const STEPS = ['במחשב, לפתוח גיליון חדש בכתובת sheets.new', 'בתפריט: תוספים, Apps Script', 'למחוק את מה שכתוב שם, להדביק את הקוד ולשמור', 'Deploy, New deployment, סוג Web app', 'Execute as: Me, Who has access: Anyone', 'Deploy, ולאשר את ההרשאות', 'להעתיק את כתובת ה-Web app לכאן'];
+function sheetForm() {
+  if (Sync.info()) return sheetStatus();
+  sheet({
+    title: 'גיבוי ל-Google Sheets', html: `<label class="f">כתובת Web app<input id="u" type="url" dir="ltr" autocomplete="off"></label><label class="f" id="cl" style="display:none">קוד<input id="c" dir="ltr" autocomplete="off" autocapitalize="characters"></label><button class="btn main" id="ok">חיבור</button><button class="btn" id="cp">${icon('down')}העתקת הקוד לגיליון</button><details class="how"><summary>הוראות חיבור</summary><ol>${STEPS.map(s => `<li>${s}</li>`).join('')}</ol></details>`,
+    onOpen(r) {
+      $('#cp', r).onclick = async () => { try { await navigator.clipboard.writeText(await (await fetch('js/sheet-script.txt')).text()); toast('הקוד הועתק'); } catch (e) { console.warn(e); toast('ההעתקה נכשלה'); } };
+      $('#ok', r).onclick = async () => {
+        const u = $('#u', r).value.trim(), b = $('#ok', r); if (!Sync.goodUrl(u)) return bad($('#u', r));
+        b.disabled = true; b.textContent = 'מתחבר';
+        try {
+          const v = await Sync.connect(u, $('#c', r).value.trim().toUpperCase()), empty = !S.state.clients.length && !S.state.jobs.length;
+          await closeSheets(1); draw(); toast('הגיליון מחובר'); if (empty && v.length) versionList(v); else Sync.run();
+        } catch (e) {
+          b.disabled = false; b.textContent = 'חיבור'; toast(SYNC_ERR[e.message] || SYNC_ERR.script);
+          if (e.message === 'code') { $('#cl', r).style.display = ''; bad($('#c', r)); }
+        }
+      };
+    },
+  });
+}
+function sheetStatus() {
+  const i = Sync.info();
+  sheet({
+    title: 'גיבוי ל-Google Sheets', html: `<div>${kv('מצב', `<b id="sy">${syncText()}</b>`)}${kv('קוד', `<b dir="ltr">${esc(i.code)}</b>`)}</div><button class="btn main" id="now">${icon('cloud')}גיבוי עכשיו</button><button class="btn" id="rs">שחזור מהגיליון</button><button class="btn bad" id="off">ניתוק</button>`,
+    onOpen(r) {
+      $('#now', r).onclick = () => { if (!navigator.onLine) return toast('אין אינטרנט'); Sync.changed(); Sync.run(); };
+      $('#rs', r).onclick = async () => { try { const v = await Sync.list(); await closeSheets(1); v.length ? versionList(v) : toast('אין גיבויים'); } catch (e) { toast(SYNC_ERR[e.message] || SYNC_ERR.script); } };
+      $('#off', r).onclick = async () => { Sync.disconnect(); await closeSheets(1); draw(); toast('הגיליון נותק'); };
+    },
+  });
+}
+function versionList(v) {
+  sheet({
+    title: 'שחזור מהגיליון', html: `<p style="font-weight:700">הנתונים הקיימים יוחלפו</p><div class="list">${v.map((x, i) => `<button class="item" style="padding-inline:18px" data-v="${i}"><span class="txt"><b>${esc(clock(x.at.slice(1)))}</b><small>${esc(x.clients)} לקוחות · ${esc(x.jobs)} פאות</small></span></button>`).join('')}</div>`,
+    onOpen(r) {
+      r.onclick = async e => {
+        const b = e.target.closest('[data-v]'); if (!b || r.dataset.busy) return; r.dataset.busy = 1; b.style.opacity = .5;
+        try { await Sync.restore(v[b.dataset.v].key); await closeSheets(1); toast('הנתונים שוחזרו'); } catch (x) { console.error(x); delete r.dataset.busy; b.style.opacity = ''; toast('השחזור נכשל'); }
+      };
+    },
+  });
+}
 function csv() {
   const cell = v => { let s = String(v ?? ''); if (typeof v !== 'number' && /^[=+\-@\t\r]/.test(s)) s = "'" + s; return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
   const rows = [['תאריך', 'סוג', 'סכום', 'קטגוריה', 'פירוט'], ...S.cashflow().filter(x => x.date.startsWith(ui.month)).map(x => [x.date, x.type === 'in' ? 'הכנסה' : 'הוצאה', x.amount, x.cat, x.title])];
@@ -515,20 +605,20 @@ function csv() {
 /* a picture of the job, made to be shared */
 async function summary(id) {
   const j = S.job(id), c = S.client(j.clientId), b = S.balance(j), W = 1080, H = 930 + (j.items.length + (j.discount ? 1 : 0)) * 78 + (b > 0 ? 80 : 0);
-  await Promise.all(['600 40px Fredoka', '600 40px Assistant'].map(f => document.fonts.load(f, 'אa₪')));
+  await Promise.all(['600 40px Frank', '600 40px Assistant'].map(f => document.fonts.load(f, 'אa₪')));
   const cv = Object.assign(document.createElement('canvas'), { width: W, height: H }), x = cv.getContext('2d'), soft = '#75657d';
   const box = (y, h, col) => { x.fillStyle = col; x.beginPath(); x.roundRect(50, y, W - 100, h, 60); x.fill(); };
-  const T = (s, px, py, size, { f = 'Fredoka', c: col = '#3c2a44', a = 'right', ltr = false, max = 600 } = {}) => {
+  const T = (s, px, py, size, { f = 'Frank', c: col = '#3c2a44', a = 'right', ltr = false, max = 600 } = {}) => {
     x.font = `600 ${size}px ${f}`; x.fillStyle = col; x.textAlign = a; x.direction = ltr ? 'ltr' : 'rtl'; s = String(s);
     if (x.measureText(s).width > max) { while (s && x.measureText(s + '…').width > max) s = s.slice(0, -1); s += '…'; }
     x.fillText(s, px, py);
   };
-  x.fillStyle = '#f6f1f7'; x.fillRect(0, 0, W, H); box(50, 480, '#e6dcf3');
+  x.fillStyle = '#f8f4f6'; x.fillRect(0, 0, W, H); const silk = x.createLinearGradient(1030, 50, 50, 530); silk.addColorStop(0, '#eadff3'); silk.addColorStop(.52, '#f6dde4'); silk.addColorStop(1, '#fbe8da'); box(50, 480, silk);
   const im = new Image(); im.src = 'data:image/svg+xml,' + encodeURIComponent(wigSVG(j.wig).replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" width="315" height="430" ')); await im.decode(); x.drawImage(im, 95, 76, 315, 430);
   T(S.state.settings.biz || 'סיכום', 970, 170, 64, { max: 540 }); T(c.name, 970, 270, 48, { max: 540 });
   T(wigName(j.wig), 970, 345, 38, { max: 540, f: 'Assistant', c: soft }); T(fullDate(j.created), 970, 410, 38, { f: 'Assistant', c: soft });
   box(560, H - 610, '#ffffff'); let y = 650;
-  const row = (a, n, big, col) => { T(a, 970, y, big ? 54 : 42, { f: big ? 'Fredoka' : 'Assistant', c: col }); T((n < 0 ? '-' : '') + '₪' + fmt(Math.abs(n)), 110, y, big ? 60 : 44, { a: 'left', ltr: true, c: col }); y += big ? 92 : 78; };
+  const row = (a, n, big, col) => { T(a, 970, y, big ? 54 : 42, { f: big ? 'Frank' : 'Assistant', c: col }); T((n < 0 ? '-' : '') + '₪' + fmt(Math.abs(n)), 110, y, big ? 60 : 44, { a: 'left', ltr: true, c: col }); y += big ? 92 : 78; };
   j.items.forEach(i => row(i.name + (i.qty > 1 ? ' ×' + i.qty : ''), i.price * i.qty)); if (j.discount) row('הנחה', -j.discount);
   x.fillStyle = '#e9e0ec'; x.fillRect(110, y - 36, W - 220, 3); y += 42; row('סך הכל', S.total(j), true); row('שולם', S.paid(j)); if (b > 0) row('יתרה לתשלום', b, true, '#a03259');
   return new Promise(ok => cv.toBlob(ok, 'image/png'));
@@ -551,6 +641,8 @@ function templates() {
 
 /* ---------- taps ---------- */
 const ACTS = {
+  day: d => { ui.day = d.v; draw(); }, setupdone: () => { ui.setup = false; go('#/', { replace: true }); },
+  suggest: d => { const x = newSvc(d.v); S.commit(s => s.services.push(x)); $(`[data-price="${x.id}"]`)?.focus(); },
   back, new: () => jobForm(), newfor: d => jobForm(null, d.id), editjob: d => jobForm(d.id), newclient: () => clientForm(), editclient: d => clientForm(d.id), import: importContacts, vcf: importVcf,
   search: () => { ui.cliQ = ''; go('#/clients'); $('#q')?.focus(); }, tile: d => { ui.jobs = d.v; ui.jobQ = ''; go('#/jobs'); }, prices: () => go('#/prices'),
   jobfilter: d => { ui.jobs = d.v; $$('[data-act=jobfilter]').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === d.v)); results(jobResults()); },
@@ -568,36 +660,51 @@ const ACTS = {
   }),
   delpay: d => undoable('התשלום נמחק', s => { const j = s.jobs.find(x => x.id === d.id); j.payments = j.payments.filter(p => p.id !== d.v); }),
   photo: d => photoSheet(d.id, d.v), share: d => shareJob(d.id), move: d => moveForm(d.v), editmove: d => moveForm(null, d.id), svc: d => serviceForm(d.id),
-  month: d => { const m = addMonths(ui.month, +d.v); if (m <= today().slice(0, 7)) { ui.month = m; draw(); } }, setmonth: d => { ui.month = d.v; draw(); }, csv, backup, restore, templates,
+  month: d => { const m = addMonths(ui.month, +d.v); if (m <= today().slice(0, 7)) { ui.month = m; draw(); } }, setmonth: d => { ui.month = d.v; draw(); }, csv, backup, restore, sheet: sheetForm, templates,
   install: async () => { installEvt?.prompt(); await installEvt?.userChoice; installEvt = null; draw(); },
 };
 const results = html => { const r = $('#res'); r.innerHTML = html; mount(r); };
 document.addEventListener('click', e => {
   const a = e.target.closest('a[href^="#/"]');
-  if (a) { e.preventDefault(); return go(a.getAttribute('href'), { replace: !!a.dataset.tab && ['jobs', 'clients', 'money'].includes(where()[0]) }); }
+  if (a) {
+    e.preventDefault(); ui.setup = false; const h = a.getAttribute('href'), pic = $('.pic', a);
+    /* the tapped wig grows into its page */
+    if (pic && h.startsWith('#/job/') && document.startViewTransition && !still()) { pic.style.viewTransitionName = 'wig'; document.startViewTransition(() => go(h)); return; }
+    return go(a.getAttribute('href'), { replace: !!a.dataset.tab && ['jobs', 'clients', 'money'].includes(where()[0]) });
+  }
   const b = e.target.closest('[data-act]'); if (b && !b.disabled && Object.hasOwn(ACTS, b.dataset.act)) ACTS[b.dataset.act](b.dataset);
 });
 view.addEventListener('input', e => { if (e.target.id !== 'q') return; const jobs = where()[0] === 'jobs'; ui[jobs ? 'jobQ' : 'cliQ'] = e.target.value; results(jobs ? jobResults() : clientResults()); });
 view.addEventListener('change', async e => {
-  const t = e.target, k = t.dataset.set;
+  const t = e.target, k = t.dataset.set, p = t.dataset.price;
+  if (p) S.commit(s => { const x = s.services.find(y => y.id === p); if (x) x.price = num(t.value); }, true);
   if (k) S.commit(s => { s.settings[k] = k === 'remindDays' ? Math.max(1, Math.round(num(t.value)) || 3) : t.value.trim(); });
   if (t.matches('[data-photos]')) { const id = t.dataset.job, ids = await savePhotos([...t.files]); if (ids.length) S.commit(s => s.jobs.find(x => x.id === id)?.photos.push(...ids)); }
 });
 
 /* ---------- start ---------- */
+/* a contact card shared from the phone; sw.js leaves it in this cache */
+async function takeShared() {
+  const c = await caches.open('share-taltal'), hit = await c.match('shared'); if (!hit) return;
+  const d = await hit.json(); await c.delete('shared');
+  const cards = d.cards.flatMap(parseVcf); takeCards(cards.length ? cards : /BEGIN:VCARD/i.test(d.text) ? parseVcf(d.text) : parseText(d.title, d.text));
+}
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; if (where()[0] === 'settings') draw(); });
 S.onStore({
+  dirty: Sync.changed,
   /* an undo brings back the whole earlier state, so it goes away once anything else changes */
   change: () => { $('.toast.undo')?.remove(); const y = scrollY; draw(); scrollTo(0, y); },
   error: () => toast('השמירה נכשלה', '', null, 0),
 });
 let day = today(); document.addEventListener('visibilitychange', () => { if (!document.hidden && day !== today()) { day = today(); draw(); } });
 (async () => {
-  const start = where()[0]; if (start === 'new' || start === 'expense') history.replaceState(null, '', '#/');
+  const start = where()[0]; if (['new', 'expense', 'share'].includes(start)) history.replaceState(null, '', '#/');
   let ok = true; try { await S.init(); } catch (e) { console.error(e); ok = false; }
   initNav(route); route(false); if (!ok) toast('אין גישה לאחסון, הנתונים לא יישמרו', '', null, 0);
-  if (start === 'new') jobForm(); if (start === 'expense') moveForm('out');
+  const first = !S.state.settings.welcomed && !S.state.clients.length && !S.state.jobs.length && start === 'home'; if (first) welcome();
+  if (start === 'new') jobForm(); if (start === 'expense') moveForm('out'); if (start === 'share') takeShared().catch(e => { console.error(e); toast('לא נמצא איש קשר'); });
   navigator.storage?.persist?.().catch(() => {});
+  if (ok) Sync.start(photos => { const e = $('#sy'); if (e) e.textContent = syncText(); const row = $('[data-act=sheet] small'); if (row) row.textContent = syncText(); if (photos) draw(); });
   if (!('serviceWorker' in navigator)) return;
   let asked = false; const offer = w => toast('גרסה חדשה', 'עדכון', () => { asked = true; w.postMessage('update'); }, 0);
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (asked) location.reload(); });

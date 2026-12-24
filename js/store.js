@@ -1,19 +1,25 @@
 import { uid, num, today, DEMO } from './util.js';
 
 const DB = DEMO === null ? 'taltal-crm' : 'taltal-demo';
+/* one stylist writing to friends: short, first person, no signature */
 export const TEMPLATES = {
-  received: 'היי {שם}, הפאה אצלנו ובידיים טובות.\nמה עושים לה:\n{שירותים}\nסך הכל יוצא {סכום}\nתהיה מוכנה ב-{תאריך}\n{עסק}',
-  ready: 'היי {שם}, הפאה מוכנה ומחכה לך.\nנשאר לתשלום {יתרה}\nאפשר לשלם כאן: {קישור}\nנתראה\n{עסק}',
-  remind: 'היי {שם}, מה שלומך?\nרק תזכורת קטנה, נשאר {יתרה} על הפאה.\nאפשר לשלם כאן: {קישור}\nתודה רבה\n{עסק}',
-  paid: 'היי {שם}, התשלום הגיע, תודה רבה.\nשולם {שולם}\nנתראה בפעם הבאה\n{עסק}',
+  received: 'היי {שם}, הפאה אצלי.\n{שירותים}\nיוצא {סכום}\nתהיה מוכנה ב{תאריך}',
+  ready: 'היי {שם}, הפאה מוכנה, אפשר לבוא לקחת.\nנשאר {יתרה}\n{קישור}',
+  remind: 'היי {שם}, מה נשמע?\nנשאר {יתרה} על הפאה, כשנוח לך.\n{קישור}',
+  paid: 'היי {שם}, קיבלתי, תודה רבה.\nנשאר {יתרה}',
 };
-/* the first release's wording and sample prices; replaced only where nobody changed them */
-const OLD_TEMPLATES = {
+/* wording of earlier versions: replaced when it was never edited */
+const OLD_TEMPLATES = [{
   received: 'שלום {שם}, הפאה התקבלה.\n{שירותים}\nסך הכל: {סכום}\nתאריך מסירה: {תאריך}\n{עסק}',
   ready: 'שלום {שם}, הפאה מוכנה לאיסוף.\nלתשלום: {יתרה}\n{קישור}\n{עסק}',
   remind: 'שלום {שם}, תזכורת לתשלום עבור הפאה.\nיתרה לתשלום: {יתרה}\n{קישור}\nתודה\n{עסק}',
   paid: 'שלום {שם}, התשלום התקבל.\nשולם: {שולם}\nתודה\n{עסק}',
-};
+}, {
+  received: 'היי {שם}, הפאה אצלנו ובידיים טובות.\nמה עושים לה:\n{שירותים}\nסך הכל יוצא {סכום}\nתהיה מוכנה ב-{תאריך}\n{עסק}',
+  ready: 'היי {שם}, הפאה מוכנה ומחכה לך.\nנשאר לתשלום {יתרה}\nאפשר לשלם כאן: {קישור}\nנתראה\n{עסק}',
+  remind: 'היי {שם}, מה שלומך?\nרק תזכורת קטנה, נשאר {יתרה} על הפאה.\nאפשר לשלם כאן: {קישור}\nתודה רבה\n{עסק}',
+  paid: 'היי {שם}, התשלום הגיע, תודה רבה.\nשולם {שולם}\nנתראה בפעם הבאה\n{עסק}',
+}];
 const OLD_SEED = [
   ['חפיפה', 80, 'טיפוח'], ['חפיפה ופן', 150, 'טיפוח'], ['טיפול שיקום', 180, 'טיפוח'],
   ['תספורת', 120, 'עיצוב'], ['תסרוקת', 250, 'עיצוב'], ['החלקה', 400, 'עיצוב'],
@@ -56,7 +62,7 @@ export function clean(s) {
       biz: str(set.biz, 80), payLink: str(set.payLink, 300), remindDays: Math.max(1, Math.round(num(set.remindDays)) || 3),
       hours: Math.min(16, Math.max(.5, num(set.hours) || 3)), week: Array.from({ length: 7 }, (_, i) => Array.isArray(set.week) ? set.week[i] === true : f.settings.week[i]),
       days: Object.fromEntries(Object.entries(set.days || {}).filter(([k, v]) => date(k) && (v === 'on' || v === 'off'))),
-      templates: Object.fromEntries(Object.keys(TEMPLATES).map(k => [k, tp[k] === OLD_TEMPLATES[k] ? TEMPLATES[k] : str(tp[k], 2000) || TEMPLATES[k]])),
+      templates: Object.fromEntries(Object.keys(TEMPLATES).map(k => [k, OLD_TEMPLATES.some(o => o[k] === tp[k]) ? TEMPLATES[k] : str(tp[k], 2000) || TEMPLATES[k]])),
       lastBackup: date(set.lastBackup), since: date(set.since) || f.settings.since, welcomed: set.welcomed === true,
     },
   };

@@ -1,5 +1,5 @@
 /* Bump VERSION on every release: it is what triggers the update prompt. */
-const VERSION = '1.2.0', PRE = 'taltal-', CACHE = PRE + VERSION;
+const VERSION = '1.3.0', PRE = 'taltal-', CACHE = PRE + VERSION;
 const FILES = ['./', 'css/app.css', 'js/app.js', 'js/util.js', 'js/store.js', 'js/wig.js', 'js/ui.js', 'js/sync.js', 'js/plan.js', 'js/demo.js', 'preview.html', 'js/sheet-script.txt', 'manifest.webmanifest',
   'fonts/rubik-hebrew.woff2', 'fonts/rubik-latin.woff2',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png'];

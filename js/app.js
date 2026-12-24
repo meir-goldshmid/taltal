@@ -477,7 +477,7 @@ function jobForm(id, clientId, wigId) {
     <h3>מה עושים</h3><div id="again"></div><div class="svcs" id="svcs"></div><div class="stack" id="lines"></div>
     <h3>מתי תהיה מוכנה</h3><button class="item" id="when"></button>
     ${payHtml}<h3>תמונות</h3><div class="photos" id="ph"></div>
-    <details class="how" ${f.discount || f.note ? 'open' : ''}><summary>הנחה והערות</summary><div class="stack"><label class="f">הנחה<input id="disc" type="number" inputmode="decimal" min="0" value="${f.discount || ''}"></label><label class="f">הערות<textarea id="note" rows="3" maxlength="2000">${esc(f.note)}</textarea></label></div></details>
+    <div class="stack"><label class="f">הנחה<input id="disc" type="number" inputmode="decimal" min="0" value="${f.discount || ''}"></label><label class="f">הערות<textarea id="note" rows="3" maxlength="2000">${esc(f.note)}</textarea></label></div>
     ${old ? '<button class="btn bad" id="del">מחיקת הפאה</button>' : ''}
     <div class="foot"><div class="sum"><small>סך הכל</small><span class="n" dir="ltr" id="sum" data-v="${sum()}"></span></div><button class="btn main" id="ok">שמירה</button></div>`,
     onOpen(r) {
@@ -721,7 +721,7 @@ const STEPS = ['במחשב, לפתוח גיליון חדש בכתובת sheets.n
 function sheetForm() {
   if (Sync.info()) return sheetStatus();
   sheet({
-    title: 'גיבוי ל-Google Sheets', html: `<label class="f">כתובת Web app<input id="u" type="url" dir="ltr" autocomplete="off"></label><label class="f" id="cl" style="display:none">קוד<input id="c" dir="ltr" autocomplete="off" autocapitalize="characters"></label><button class="btn main" id="ok">חיבור</button><button class="btn" id="cp">${icon('down')}העתקת הקוד לגיליון</button><details class="how"><summary>הוראות חיבור</summary><ol>${STEPS.map(s => `<li>${s}</li>`).join('')}</ol></details>`,
+    title: 'גיבוי ל-Google Sheets', html: `<label class="f">כתובת Web app<input id="u" type="url" dir="ltr" autocomplete="off"></label><label class="f" id="cl" style="display:none">קוד<input id="c" dir="ltr" autocomplete="off" autocapitalize="characters"></label><button class="btn main" id="ok">חיבור</button><button class="btn" id="cp">${icon('down')}העתקת הקוד לגיליון</button><h3>הוראות חיבור</h3><ol class="how">${STEPS.map(s => `<li>${s}</li>`).join('')}</ol>`,
     onOpen(r) {
       $('#cp', r).onclick = async () => { try { await navigator.clipboard.writeText(await (await fetch('js/sheet-script.txt')).text()); toast('הקוד הועתק'); } catch (e) { console.warn(e); toast('ההעתקה נכשלה'); } };
       $('#ok', r).onclick = async () => {

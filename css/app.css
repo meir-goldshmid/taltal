@@ -134,7 +134,7 @@ input[type=number]{direction:ltr;text-align:right;-moz-appearance:textfield}inpu
 .curls{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:50}
 .gap{margin-top:12px}.pre{white-space:pre-wrap;overflow-wrap:anywhere}.mid{display:flex;align-items:center}.mid .round{box-shadow:none;color:var(--ink2);background:none}
 .bigin{font:600 34px Rubik,sans-serif!important;min-height:70px!important}.tickrow{align-items:center;min-height:48px;font-weight:500}.tickrow input{width:24px;height:24px;accent-color:var(--plum)}
-.how summary{font-weight:500;color:var(--plum);min-height:44px;cursor:pointer}.how ol{margin:0;padding-inline-start:22px;display:grid;gap:8px}
+.how{margin:0;padding-inline-start:22px;display:grid;gap:8px}
 .hello{flex:1!important;display:grid;align-content:center;justify-items:center;gap:14px;text-align:center}.hello .wig-live{width:200px;height:min(256px,34dvh)}.hello .halo{border-radius:50%;background:var(--silk);width:min(290px,38dvh);height:min(290px,38dvh);display:grid;place-items:center;box-shadow:var(--sh2)}.hello h2{font-size:44px}
 
 .time{width:118px!important;flex:none;text-align-last:center;padding:10px 8px!important}
